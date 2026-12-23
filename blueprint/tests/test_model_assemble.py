@@ -3,7 +3,7 @@
 from blueprint.adapters.base import Fact
 from blueprint.extract import Extraction
 from blueprint.model.assemble import build_snapshot
-from blueprint.model.manifest import Manifest
+from blueprint.model.manifest import Manifest, freeze
 from repos import file_graph, ring
 
 AGENT = [f"app/agent/a{i}.py" for i in range(4)]
@@ -111,3 +111,40 @@ def test_a_manifest_names_boxes_pins_a_small_folder_and_declares_an_actor():
     assert (pages.files, pages.source) == (["web/src/pages/Home.tsx"], "declared")
     student = node(snapshot, "actor-student")
     assert (student.kind, student.parent, student.evidence[0].file) == ("actor", "repo", "README.md")
+
+
+def test_an_actor_points_at_the_boxes_the_manifest_says_it_uses():
+    manifest = Manifest.from_yaml(
+        "actors:\n"
+        "  - {id: actor-student, name: Student, evidence: [README.md], uses: [ctr-web]}\n"
+        "  - {id: actor-ghost, name: Ghost, uses: [ctr-nothing]}\n"
+    )
+
+    snapshot = build_snapshot(extraction(), manifest=manifest)
+
+    arrows = {(e.src, e.dst, e.kind) for e in snapshot.edges}
+    assert ("actor-student", "ctr-web", "http") in arrows
+    arrow = next(e for e in snapshot.edges if e.src == "actor-student")
+    assert arrow.evidence[0].file == "architecture/manifest.yaml"
+    assert not any(e.src == "actor-ghost" for e in snapshot.edges), "a box that does not exist gets no arrow"
+
+
+def test_a_box_is_declared_only_when_the_manifest_changes_something():
+    # What `freeze` writes down, read back as the pipeline would: every box
+    # listed with the name the map already gave it.
+    frozen = Manifest.from_yaml(freeze(build_snapshot(extraction())).to_yaml())
+    frozen.components["cmp-api-agent"]["pinned"] = True
+
+    snapshot = build_snapshot(extraction(), manifest=frozen)
+
+    assert node(snapshot, "sys-app").source == "auto", "listed, but unchanged"
+    assert node(snapshot, "ctr-api").source == "extracted", "listed, but unchanged"
+    assert node(snapshot, "cmp-api-core").source == "auto", "listed, but unchanged"
+    assert node(snapshot, "cmp-api-agent").source == "declared", "pinned"
+
+    frozen.containers["ctr-api"]["name"] = "Study API"
+    frozen.components["cmp-api-core"]["name"] = "API core"
+    snapshot = build_snapshot(extraction(), manifest=frozen)
+
+    assert node(snapshot, "ctr-api").source == "declared", "renamed by hand"
+    assert node(snapshot, "cmp-api-core").source == "declared", "renamed by hand"

@@ -55,7 +55,7 @@ class Manifest:
             default_flow_style=None,
         )
 
-    def pinned_folders(self) -> dict[str, str]:
+    def pinned_folders(self) -> set[tuple[str, str]]:
         """(container id, repository-relative folder) of every pinned component."""
         return {
             (c["container"], c["folder"])

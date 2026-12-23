@@ -17,7 +17,7 @@ from ..extract import Extraction
 from ..paths import is_test
 from ..snapshot import Badge, Coverage, Edge, Evidence, Node, Snapshot, UnitCoverage
 from .cut import Component, choose_components
-from .manifest import Manifest, component_id, humanize, slug
+from .manifest import MANIFEST_PATH, Manifest, component_id, humanize, slug
 from .params import Params
 from .units import Unit, build_units
 
@@ -80,14 +80,17 @@ def build_snapshot(
         if fact.kind == "route":
             routes_by_key[fact.key].append(fact)
 
+    # A box is "declared" only when the manifest changed it: a name it would not
+    # have had, or a pin. `freeze` lists every box; listing alone declares nothing.
     nodes: list[Node] = [Node(id="repo", kind="repo", name=extraction.repo, source="declared")]
     for system in sorted({u.system for u in units}):
         sid = f"sys-{slug(system)}"
+        default = humanize(system)
         nodes.append(
             Node(
                 id=sid, parent="repo", kind="system",
-                name=manifest.systems.get(sid, {}).get("name", humanize(system)),
-                source="declared" if sid in manifest.systems else "auto",
+                name=manifest.systems.get(sid, {}).get("name", default),
+                source="declared" if manifest.systems.get(sid, {}).get("name") not in (None, default) else "auto",
                 evidence=[
                     Evidence(file=file, line=line)
                     for u in units if u.system == system for file, line in u.evidence
@@ -101,7 +104,7 @@ def build_snapshot(
             Node(
                 id=unit.id, parent=f"sys-{slug(unit.system)}", kind="container",
                 name=declared.get("name", unit.name), tech=unit.tech,
-                source="declared" if declared else "extracted",
+                source="declared" if declared.get("name") not in (None, unit.name) else "extracted",
                 files=list(unit.code_roots),
                 evidence=[Evidence(file=file, line=line) for file, line in unit.evidence],
                 attrs={"role": unit.kind, "platform": unit.platform},
@@ -117,7 +120,7 @@ def build_snapshot(
             Node(
                 id=cid, parent=unit.id, kind="component",
                 name=declared.get("name") or humanize(rel),
-                source="declared" if declared.get("pinned") else "auto",
+                source="declared" if declared.get("pinned") or declared.get("name") not in (None, humanize(rel)) else "auto",
                 files=list(component.files), file_count=len(component.files),
                 fit=round(mean(component.fit.values()), 3) if component.fit else None,
                 badges=[Badge(kind=b.kind, text=b.text) for b in component.badges],
@@ -196,6 +199,13 @@ def build_snapshot(
         if unit.platform:
             file, line = unit.evidence[0]
             add(unit.id, f"ext-{slug(unit.platform)}", "deploy", Evidence(file=file, line=line))
+    # An actor reaches the boxes the manifest says it uses. That is declared,
+    # not read from code, so the evidence says so.
+    known = {n.id for n in nodes}
+    for actor in manifest.actors:
+        for target in actor.get("uses", []):
+            if target in known:
+                add(actor["id"], target, "http", Evidence(file=MANIFEST_PATH, note="declared in the manifest"))
 
     edges = [
         Edge(
