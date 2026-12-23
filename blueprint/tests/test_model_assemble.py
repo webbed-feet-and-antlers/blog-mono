@@ -160,6 +160,26 @@ def test_a_folder_cited_as_evidence_counts_when_the_tree_has_anything_in_it():
     assert "actor-student" not in {n.id for n in build_snapshot(extraction(), manifest=elsewhere).nodes}
 
 
+def test_each_code_file_is_stamped_with_the_box_that_holds_it():
+    from dataclasses import replace
+
+    from blueprint.snapshot import CodeFile, CodeGraph
+
+    code = CodeGraph(files=[CodeFile(path=p) for p in ("app/agent/a0.py", "app/main.py", "tool/orphan.py")])
+    held = extraction()
+    held = replace(held, file_graph=replace(held.file_graph, code=code))
+
+    snapshot = build_snapshot(held)
+
+    assert snapshot.code is not None
+    assert {f.path: f.owner for f in snapshot.code.files} == {
+        "app/agent/a0.py": "cmp-api-agent",  # a component
+        "app/main.py": "cmp-api-core",  # another component
+        "tool/orphan.py": None,  # in no box
+    }
+    assert code.files[0].owner is None, "the extraction is stamped on a copy"
+
+
 def test_a_box_is_declared_only_when_the_manifest_changes_something():
     # What `freeze` writes down, read back as the pipeline would: every box
     # listed with the name the map already gave it.
