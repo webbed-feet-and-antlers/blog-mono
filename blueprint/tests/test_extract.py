@@ -14,6 +14,8 @@ def test_extract_archives_the_commit_and_runs_every_adapter(make_repo, tmp_path)
 
     assert (extraction.commit, extraction.ref) == (shas[0], "main")
     assert extraction.code_files == ["svc/src/main.py", "web/client.ts"]
+    # Everything the commit holds is listed too: a manifest may cite prose as evidence.
+    assert extraction.tree_files == ["README.md", "svc/Dockerfile", "svc/src/main.py", "web/client.ts", "web/package.json"]
     kinds = Counter(f.kind for f in extraction.facts)
     assert kinds == {"deployable": 1, "package_root": 1, "route": 1, "outbound_call": 2}
     keys = sorted(f.key for f in extraction.facts if f.kind in ("route", "outbound_call"))
