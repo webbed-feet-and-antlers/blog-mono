@@ -31,6 +31,10 @@ class StateIn(BaseModel):
     last_seen: dict[str, str] = {}
 
 
+# src/blueprint/api/main.py → <project>/frontend/dist, where `npm run build` puts the SPA.
+FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+
+
 def summary(snapshot: Snapshot) -> dict:
     """What the ref picker and the snapshot list need, without the whole map."""
     return {
@@ -58,7 +62,7 @@ def create_app(
     manifest = config.repo_root / MANIFEST_PATH
     store = SnapshotStore(config.scratch)
     state = State(config.scratch / "state.json")
-    dist = frontend_dist if frontend_dist is not None else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    dist = frontend_dist if frontend_dist is not None else FRONTEND_DIST
 
     app = FastAPI(title="Blueprint", version=__version__)
     app.state.config = config

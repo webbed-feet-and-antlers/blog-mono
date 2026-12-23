@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from blueprint.api.main import create_app
+from blueprint.api.main import FRONTEND_DIST, create_app
 from blueprint.config import Config
 from repos import REPO, EmptySource
 
@@ -79,3 +79,10 @@ async def test_the_built_frontend_is_served_but_never_over_api_paths(make_repo, 
         assert (await c.get("/")).text == "<html>blueprint</html>"
         assert (await c.get("/some/route")).status_code == 200
         assert (await c.get("/api/nothing-here")).status_code == 404
+
+
+def test_the_default_frontend_path_is_the_built_app_beside_the_backend():
+    # `blueprint serve` finds the SPA at <project>/frontend/dist without being told.
+    assert FRONTEND_DIST.name == "dist"
+    assert FRONTEND_DIST.parent.name == "frontend"
+    assert (FRONTEND_DIST.parents[1] / "pyproject.toml").is_file()
