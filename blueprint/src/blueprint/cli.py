@@ -10,17 +10,23 @@ from pathlib import Path
 from .config import SCRATCH_DIR, Config
 from .extract import extract
 from .git import GitError, GitRepo
+from .model.manifest import MANIFEST_PATH
+from .model.params import Params
 from .paths import is_test
+from .pipeline import take_snapshot, write_manifest
 from .sources.graphify import GraphifyError
 from .sources.types import FileGraphSource
+from .store import SnapshotStore
 
 FACT_KINDS = ("deployable", "package_root", "route", "outbound_call", "external_use")
 
 
-def _ref_args(parser: argparse.ArgumentParser) -> None:
+def _ref_args(parser: argparse.ArgumentParser, manifest: bool = False) -> None:
     parser.add_argument("--ref", default="HEAD", help="branch, tag or commit (default: HEAD)")
     parser.add_argument("--repo", type=Path, help="repository root (default: discovered from cwd)")
-    parser.add_argument("--scratch", type=Path, help="scratch directory (default: <repo>/.blueprint)")
+    parser.add_argument("--scratch", type=Path, help=f"scratch directory (default: <repo>/{SCRATCH_DIR})")
+    if manifest:
+        parser.add_argument("--manifest", type=Path, help=f"declared model (default: <repo>/{MANIFEST_PATH})")
 
 
 def _config(args: argparse.Namespace) -> Config:
@@ -54,15 +60,53 @@ def _facts(args: argparse.Namespace, source: FileGraphSource | None) -> int:
     return 0
 
 
+def _print_summary(snapshot, config: Config, path: Path | None = None) -> None:
+    counts = Counter(node.kind for node in snapshot.nodes)
+    coverage = snapshot.coverage
+    print(
+        f"{snapshot.repo} @ {snapshot.ref} ({snapshot.commit[:8]}) · "
+        f"{counts['system']} systems · {counts['container']} containers · "
+        f"{counts['component']} components · {counts['external']} externals · "
+        f"{len(snapshot.edges)} edges"
+    )
+    print(
+        f"coverage: {coverage.assigned} of {coverage.code_files} code files assigned "
+        f"({coverage.tests} tests, {len(coverage.unparsed)} unparsed) · "
+        f"{sum(len(f) for f in snapshot.unassigned.values())} unassigned"
+    )
+    for gap in snapshot.gaps:
+        print(f"gap · {gap['adapter']}: {gap['reason']} ({', '.join(gap['files'][:5])})")
+    if path is not None:
+        print(f"snapshot: {path}")
+
+
+def _snapshot(args: argparse.Namespace, source: FileGraphSource | None) -> int:
+    config = _config(args)
+    manifest = args.manifest or config.repo_root / MANIFEST_PATH
+    snapshot = take_snapshot(GitRepo(config.repo_root), args.ref, config.scratch, manifest, source=source)
+    _print_summary(snapshot, config, SnapshotStore(config.scratch).path(snapshot.commit))
+    return 0
+
+
+def _freeze(args: argparse.Namespace, source: FileGraphSource | None) -> int:
+    config = _config(args)
+    manifest_path = args.manifest or config.repo_root / MANIFEST_PATH
+    write_manifest(GitRepo(config.repo_root), args.ref, config.scratch, manifest_path, source=source)
+    print(f"manifest: {manifest_path}")
+    return 0
+
+
 def main(argv: list[str] | None = None, source: FileGraphSource | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="blueprint", description="Read-only architecture maps of a git ref."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     _ref_args(commands.add_parser("facts", help="extract one ref and print what was found"))
+    _ref_args(commands.add_parser("snapshot", help="map one ref and store the snapshot"), manifest=True)
+    _ref_args(commands.add_parser("freeze", help="write the identity of every box to the manifest"), manifest=True)
     args = parser.parse_args(argv)
     try:
-        return {"facts": _facts}[args.command](args, source)
+        return {"facts": _facts, "snapshot": _snapshot, "freeze": _freeze}[args.command](args, source)
     except (GitError, GraphifyError) as exc:
         print(f"blueprint: {exc}", file=sys.stderr)
         return 2
