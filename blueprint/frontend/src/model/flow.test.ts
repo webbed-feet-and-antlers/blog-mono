@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Edge, Node, Snapshot } from "./types.ts";
-import { toFlow } from "./flow.ts";
+import { FADED, labelShown, toFlow } from "./flow.ts";
 import { layout } from "./layout.ts";
 import { buildView } from "./view.ts";
 
@@ -190,4 +190,55 @@ test("a label sits on the edge's own lane or vertical run, where it collides wit
   const fromA = edges.filter((e) => e.source === "cmp-a" && e.target.startsWith("ext-"));
   const spots = new Set(fromA.map((e) => `${Math.round(labelOf(e).y)}`));
   assert.equal(spots.size, fromA.length);
+});
+
+type FlowEdge = ReturnType<typeof toFlow>["edges"][number];
+type FlowNode = ReturnType<typeof toFlow>["nodes"][number];
+const opacityOf = (e: FlowEdge | undefined) => e?.style?.opacity;
+const awayNode = (nodes: FlowNode[], id: string) => (nodes.find((n) => n.id === id)?.data as { away?: boolean } | undefined)?.away;
+
+test("selecting a box keeps its own arrows and fades every other", () => {
+  const view = buildView(wide, "ctr-api");
+  const { edges } = toFlow(view, layout(view), { ...opts, selectedId: "cmp-a" });
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-a|cmp-b|code")), 1, "an arrow it sends");
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-c|cmp-a|code")), 1, "an arrow it receives");
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-a|ext-0|external")), 1);
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-b|ext-clerk|http")), FADED, "its neighbour's arrow is not its own");
+  assert.equal(opacityOf(edges.find((e) => e.id === "ctr-api|ext-fly|deploy")), FADED);
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-c|ext-1|external")), FADED);
+});
+
+test("with nothing selected no arrow is faded", () => {
+  const view = buildView(wide, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  assert.ok(edges.every((e) => opacityOf(e) === 1));
+});
+
+test("selecting an arrow keeps it and fades every other", () => {
+  const view = buildView(wide, "ctr-api");
+  const { edges } = toFlow(view, layout(view), { ...opts, selectedEdge: "cmp-a|cmp-c|code" });
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-a|cmp-c|code")), 1);
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-a|cmp-b|code")), FADED);
+  assert.equal(opacityOf(edges.find((e) => e.id === "cmp-c|cmp-a|code")), FADED, "even its own boxes' other arrows");
+});
+
+test("boxes that the selected box has no arrow to are faded with their arrows", () => {
+  const view = buildView(wide, "ctr-api");
+  const { nodes } = toFlow(view, layout(view), { ...opts, selectedId: "cmp-a" });
+  assert.equal(awayNode(nodes, "cmp-a"), false);
+  assert.equal(awayNode(nodes, "cmp-b"), false, "joined by an arrow");
+  assert.equal(awayNode(nodes, "ext-0"), false);
+  assert.equal(awayNode(nodes, "cmp-c"), false);
+  assert.equal(awayNode(nodes, "ext-fly"), true, "only the boundary's arrow reaches it");
+  assert.equal(awayNode(nodes, "ext-1"), true);
+  const plain = toFlow(view, layout(view), opts).nodes;
+  assert.equal(awayNode(plain, "ext-fly"), false, "nothing is faded while nothing is selected");
+});
+
+test("a label is drawn only when it would be legible, or when its arrow is in focus", () => {
+  assert.equal(labelShown(0.95, false, false), true);
+  assert.equal(labelShown(0.85, false, false), false, "11px text at 85% is still under 10px on screen");
+  assert.equal(labelShown(0.4, true, true), true, "the arrows of a selected box keep their labels");
+  assert.equal(labelShown(0.95, false, true), false, "while something is selected, the rest go with their arrows");
+  assert.equal(labelShown(0.95, true, true), true);
 });

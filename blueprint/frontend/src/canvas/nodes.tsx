@@ -2,7 +2,7 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
 import type { ViewBox } from "../model/view.ts";
 
-export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean }, "box">;
+export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean; away: boolean }, "box">;
 export type BoundaryFlowNode = Node<{ title: string }, "boundary">;
 
 function subtitle(box: ViewBox): string {
@@ -20,11 +20,11 @@ function subtitle(box: ViewBox): string {
 // Handles: "in" on the left, "in-r" on the right for edges that come back,
 // "out" on the right. The router picks which one an edge enters by.
 export function BoxNode({ data }: NodeProps<BoxFlowNode>) {
-  const { box, selected, competing } = data;
+  const { box, selected, competing, away } = data;
   const state = competing ? box.state : "unchanged";
   const sub = subtitle(box);
   return (
-    <div className={`box role-${box.role} state-${state}${selected ? " is-selected" : ""}`}>
+    <div className={`box role-${box.role} state-${state}${selected ? " is-selected" : ""}${away ? " is-away" : ""}`}>
       <Handle type="target" position={Position.Left} id="in" className="handle" />
       <Handle type="target" position={Position.Right} id="in-r" className="handle handle-quiet" />
       <div className="box-name" title={box.node.name}>

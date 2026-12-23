@@ -64,10 +64,16 @@ select {
 .main {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  /* Closed, the side panel is a rail and the map has the window. */
+  grid-template-columns: minmax(0, 1fr) 44px;
   /* The one row fills the window; without this it shrinks to the sidebar's content. */
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  transition: grid-template-columns 0.18s ease;
+}
+
+.main.panel-open {
+  grid-template-columns: minmax(0, 1fr) 360px;
 }
 
 .stage {
@@ -85,6 +91,34 @@ select {
 .canvas {
   position: absolute;
   inset: 0;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+
+.rail-button {
+  padding: 12px 0;
+  border: 0;
+  border-radius: 6px 0 0 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  /* Read from top to bottom, in the rail's width. */
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  cursor: pointer;
+}
+
+.rail-button:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .sidebar {
@@ -314,7 +348,7 @@ select {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   cursor: pointer;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: border-color 0.12s, box-shadow 0.12s, opacity 0.15s;
 }
 
 .box:hover {
@@ -324,6 +358,11 @@ select {
 .box.is-selected {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+}
+
+/* While a box or an arrow is selected, what it is not joined to steps back. */
+.box.is-away {
+  opacity: 0.32;
 }
 
 .box.role-external,
@@ -539,6 +578,22 @@ select {
   color: var(--primary);
   font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--primary);
+}
+
+.tabs-close {
+  flex: 0 0 34px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tabs-close:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .inspector-title {

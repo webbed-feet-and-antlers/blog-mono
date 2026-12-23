@@ -40,6 +40,25 @@ export const ARROW = "arrowclosed";
 /** The most characters a label shows; the gap between columns is sized for it. */
 export const LABEL_CHARS = 20;
 
+/** How faint an arrow or a box becomes while something else on the map is selected. */
+export const FADED = 0.18;
+
+/** Below this zoom a label is under 10px on screen, so none are drawn until one matters. */
+export const LABEL_ZOOM = 0.9;
+
+/** While something is selected only the arrows in focus keep their labels. */
+export function labelShown(zoom: number, inFocus: boolean, spotlight: boolean): boolean {
+  return inFocus || (!spotlight && zoom >= LABEL_ZOOM);
+}
+
+/** A "#rrggbb" colour at a share of its strength, for things that have no opacity of their own. */
+export function withAlpha(color: string, share: number): string {
+  const hex = color.replace("#", "");
+  if (hex.length !== 6) return color;
+  const part = (at: number) => parseInt(hex.slice(at, at + 2), 16);
+  return `rgba(${part(0)}, ${part(2)}, ${part(4)}, ${share})`;
+}
+
 /** A route shortened in the middle, keeping its last two segments: "DELETE /api/content/{}" becomes "DELETE …/content/{}". */
 export function shortRoute(route: string): string {
   if (route.length <= LABEL_CHARS) return route;
@@ -58,6 +77,16 @@ export function edgeLabel(e: ViewEdge): string {
 }
 
 export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: Node[]; edges: Edge[]; extent: Rect | null } {
+  // A selection is a spotlight: what it is joined to stays, everything else fades.
+  const pickedEdge = opts.selectedEdge === null ? null : (view.edges.find((e) => e.id === opts.selectedEdge) ?? null);
+  const joined = new Set<string>();
+  if (opts.selectedId !== null) joined.add(opts.selectedId);
+  for (const e of view.edges) {
+    if (opts.selectedId !== null && (e.src === opts.selectedId || e.dst === opts.selectedId)) joined.add(e.src).add(e.dst);
+  }
+  if (pickedEdge) joined.add(pickedEdge.src).add(pickedEdge.dst);
+  const spotlight = opts.selectedId !== null || pickedEdge !== null;
+
   const nodes: Node[] = [];
   const boxes = new Map<string, Placed>();
   for (const box of view.boxes) {
@@ -71,7 +100,12 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
       position: { x: at.x, y: at.y },
       width: p.width,
       height: p.height,
-      data: { box, selected: box.id === opts.selectedId, competing: opts.competing },
+      data: {
+        box,
+        selected: box.id === opts.selectedId,
+        competing: opts.competing,
+        away: spotlight && !joined.has(box.id),
+      },
     });
   }
 
@@ -99,6 +133,9 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
     const style = EDGE_STYLE[e.kind];
     const color = opts.competing ? (STATE_COLOR[e.state] ?? style.stroke) : style.stroke;
     const removed = opts.competing && e.state === "removed";
+    const chosen = e.id === opts.selectedEdge;
+    const lit = chosen || (opts.selectedId !== null && (e.src === opts.selectedId || e.dst === opts.selectedId));
+    const fade = lit ? 1 : spotlight ? FADED : removed ? 0.55 : 1;
     edges.push({
       id: e.id,
       type: "map",
@@ -106,15 +143,16 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
       target: e.dst,
       sourceHandle: e.src === view.focus.id ? "out" : undefined,
       targetHandle: route.targetHandle,
-      data: { points: route.points, label: route.label },
+      data: { points: route.points, label: route.label, lit, spotlight },
       label: edgeLabel(e),
       style: {
         stroke: color,
-        strokeWidth: e.id === opts.selectedEdge ? 3 : e.kind === "http" ? 2 : 1.5,
+        strokeWidth: chosen ? 3 : lit ? 2 : e.kind === "http" ? 2 : 1.5,
         strokeDasharray: removed ? "4 4" : style.dash,
-        opacity: removed ? 0.55 : 1,
+        opacity: fade,
       },
-      markerEnd: { type: ARROW, color, width: 15, height: 15 },
+      // An arrow head does not follow its line's opacity, so it is given the colour with the same share.
+      markerEnd: { type: ARROW, color: fade === 1 ? color : withAlpha(color, fade), width: 15, height: 15 },
     });
   }
 
