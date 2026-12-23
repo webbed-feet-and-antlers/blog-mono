@@ -13,7 +13,7 @@ from .git import GitError, GitRepo
 from .model.manifest import MANIFEST_PATH
 from .model.params import Params
 from .paths import is_test
-from .pipeline import take_snapshot, write_manifest
+from .pipeline import diff_refs, take_snapshot, write_manifest
 from .sources.graphify import GraphifyError
 from .sources.types import FileGraphSource
 from .store import SnapshotStore
@@ -96,6 +96,30 @@ def _freeze(args: argparse.Namespace, source: FileGraphSource | None) -> int:
     return 0
 
 
+def _diff(args: argparse.Namespace, source: FileGraphSource | None) -> int:
+    config = _config(args)
+    manifest = args.manifest or config.repo_root / MANIFEST_PATH
+    result = diff_refs(
+        GitRepo(config.repo_root), args.base, args.head, config.scratch, manifest,
+        merge_base=args.merge_base, source=source,
+    )
+    order = {"changed": "~", "renamed": ">", "moved": ">", "added": "+", "removed": "-"}
+    print(f"{result.base_commit[:8]} -> {result.head_commit[:8]}  ({result.base_ref} -> {result.head_ref})")
+    for label, changes in (("nodes", result.nodes.values()), ("edges", result.edges.values())):
+        counted = Counter(c.state for c in changes)
+        print(
+            f"{label}: " + " · ".join(
+                f"{order[state]}{counted[state]} {state}" for state in order if counted[state]
+            ) + f"  ({len(changes)} compared)"
+        )
+    code_only = sum(len(c.files) for c in result.code_only)
+    print(f"code-only: {code_only} files in {len(result.code_only)} unchanged components")
+    for change in sorted(result.nodes.values(), key=lambda c: (c.state != "removed", c.id)):
+        if change.state in order:
+            print(f"  {order[change.state]} {change.id} {change.state} {change.detail}".rstrip())
+    return 0
+
+
 def main(argv: list[str] | None = None, source: FileGraphSource | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="blueprint", description="Read-only architecture maps of a git ref."
@@ -104,9 +128,16 @@ def main(argv: list[str] | None = None, source: FileGraphSource | None = None) -
     _ref_args(commands.add_parser("facts", help="extract one ref and print what was found"))
     _ref_args(commands.add_parser("snapshot", help="map one ref and store the snapshot"), manifest=True)
     _ref_args(commands.add_parser("freeze", help="write the identity of every box to the manifest"), manifest=True)
+    differ = commands.add_parser("diff", help="what changed between two refs")
+    differ.add_argument("--base", required=True, help="base ref")
+    differ.add_argument("--head", required=True, help="head ref")
+    differ.add_argument("--merge-base", action="store_true", help="compare from where head left base")
+    differ.add_argument("--repo", type=Path)
+    differ.add_argument("--scratch", type=Path)
+    differ.add_argument("--manifest", type=Path)
     args = parser.parse_args(argv)
     try:
-        return {"facts": _facts, "snapshot": _snapshot, "freeze": _freeze}[args.command](args, source)
+        return {"facts": _facts, "snapshot": _snapshot, "freeze": _freeze, "diff": _diff}[args.command](args, source)
     except (GitError, GraphifyError) as exc:
         print(f"blueprint: {exc}", file=sys.stderr)
         return 2

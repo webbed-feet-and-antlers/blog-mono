@@ -58,3 +58,36 @@ def test_freeze_writes_the_identity_of_every_box_and_keeps_declared_actors(make_
     assert "ctr-svc:" in text and "ctr-web:" in text
     assert "cmp-svc-core:" in text and "folder: svc/src" in text
     assert "actor-reader" in text
+
+
+def test_diff_snapshots_both_refs_on_demand_and_names_what_changed(make_repo, tmp_path, capsys):
+    root, shas = make_repo([REPO, {"web/src/new.ts": "export const x = 1;\n"}])
+
+    code = main(
+        ["diff", "--base", shas[0], "--head", "main", "--repo", str(root), "--scratch", str(tmp_path / "s")],
+        source=EmptySource(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert f"{shas[0][:8]} -> {shas[1][:8]}" in out
+    assert "~ cmp-web-core changed files (1 -> 2)" in out
+    assert (tmp_path / "s" / "snapshots" / f"{shas[0]}.json").is_file()
+    assert (tmp_path / "s" / "snapshots" / f"{shas[1]}.json").is_file()
+
+
+def test_diff_against_the_merge_base_ignores_what_main_did_since(make_repo, tmp_path, capsys):
+    root, shas = make_repo([{"a.txt": "1\n"}, {"b.txt": "2\n"}, {"c.txt": "3\n"}])
+    root_join = root
+    import subprocess
+
+    subprocess.run(["git", "-C", str(root_join), "branch", "-q", "feature", shas[1]], check=True)
+
+    code = main(
+        ["diff", "--base", "main", "--head", "feature", "--merge-base", "--repo", str(root), "--scratch", str(tmp_path / "s")],
+        source=EmptySource(),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert f"{shas[1][:8]} -> {shas[1][:8]}" in out
