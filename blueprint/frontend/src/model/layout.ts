@@ -2,12 +2,16 @@
 //
 // Own boxes are layered by their edges (the caller sits left of the callee),
 // ordered by the rows of their callers, and centred on the tallest column.
-// The same view always produces the same picture.
+// The same view always produces the same picture. On a level under a
+// component, a neighbour that only takes what the focus gives it sits on the
+// right, with the externals.
 
 import type { View, ViewBox } from "./view.ts";
 
 export const BOX = { width: 200, height: 72 };
 export const SMALL = { width: 170, height: 56 };
+/** A function or a class: a shorter box. */
+export const SYMBOL = { width: 200, height: 52 };
 /** Room above a boundary's boxes for its title. */
 export const BOUNDARY = { top: 48, side: 32 };
 
@@ -50,8 +54,11 @@ interface Column {
   height: number;
 }
 
-function sizeOf(role: ViewBox["role"]): { width: number; height: number } {
-  return role === "own" || role === "neighbour" ? BOX : SMALL;
+/** A column takes one size. Functions sit in shorter boxes; a file at the side keeps the width its name needs. */
+function sizeOf(role: ViewBox["role"], members: ViewBox[]): { width: number; height: number } {
+  if (role === "own" && members.length > 0 && members.every((b) => b.node.kind === "symbol")) return SYMBOL;
+  if (role === "own" || role === "neighbour") return BOX;
+  return SMALL;
 }
 
 function columnHeight(column: Column): number {
@@ -120,6 +127,7 @@ export function layout(view: View): Layout {
   // Order each layer by where its callers sit, so edges stay short.
   const rows = new Map<string, number>();
   const ownColumns: Column[] = [];
+  const ownSize = sizeOf("own", own);
   const deepest = own.reduce((max, b) => Math.max(max, layer.get(b.id) ?? 0), 0);
   for (let depth = 0; depth <= deepest; depth++) {
     const members = own.filter((b) => (layer.get(b.id) ?? 0) === depth);
@@ -127,8 +135,7 @@ export function layout(view: View): Layout {
       members.sort((a, b) => meanRow(callers.get(a.id) ?? [], rows) - meanRow(callers.get(b.id) ?? [], rows));
     }
     members.forEach((b, i) => rows.set(b.id, i));
-    const { width, height } = sizeOf("own");
-    ownColumns.push({ boxes: members, width, height });
+    ownColumns.push({ boxes: members, ...ownSize });
   }
 
   // Side boxes line up with the own boxes they touch.
@@ -141,8 +148,7 @@ export function layout(view: View): Layout {
     }
     return found;
   };
-  const side = (roleName: ViewBox["role"], ownEnd: "src" | "dst"): Column[] => {
-    const members = view.boxes.filter((b) => b.role === roleName);
+  const side = (roleName: ViewBox["role"], members: ViewBox[], ownEnd: "src" | "dst"): Column[] => {
     if (members.length === 0) return [];
     members.sort(
       (a, b) =>
@@ -153,11 +159,21 @@ export function layout(view: View): Layout {
     // A long side wraps into shorter columns rather than one that never ends.
     const perColumn = Math.ceil(members.length / Math.ceil(members.length / MAX_ROWS));
     const columns: Column[] = [];
+    const size = sizeOf(roleName, members);
     for (let i = 0; i < members.length; i += perColumn) {
-      columns.push({ boxes: members.slice(i, i + perColumn), ...sizeOf(roleName) });
+      columns.push({ boxes: members.slice(i, i + perColumn), ...size });
     }
     return columns;
   };
+  const ofRole = (roleName: ViewBox["role"], ownEnd: "src" | "dst"): Column[] =>
+    side(roleName, view.boxes.filter((b) => b.role === roleName), ownEnd);
+
+  // On a level under a component, a file or a component that only takes what
+  // the focus gives it sits with what is called, on the right. One that calls
+  // in, or does both, stays on the left, as everywhere else on the map.
+  const callsIn = (box: ViewBox): boolean => view.edges.some((e) => e.src === box.id && role.get(e.dst) === "own");
+  const left = view.boxes.filter((b) => b.role === "neighbour" && (!view.code || callsIn(b)));
+  const right = view.boxes.filter((b) => b.role === "neighbour" && Boolean(view.code) && !callsIn(b));
 
   const order: { column: Column; gap: number }[] = [];
   const pushAll = (columns: Column[], lastGap: number, innerGap: number) => {
@@ -165,10 +181,11 @@ export function layout(view: View): Layout {
       order.push({ column, gap: i === columns.length - 1 ? lastGap : innerGap }),
     );
   };
-  pushAll(side("actor", "src"), SIDE_GAP, COLUMN_GAP);
-  pushAll(side("neighbour", "src"), SIDE_GAP, COLUMN_GAP);
+  pushAll(ofRole("actor", "src"), SIDE_GAP, COLUMN_GAP);
+  pushAll(side("neighbour", left, "src"), SIDE_GAP, COLUMN_GAP);
   pushAll(ownColumns, SIDE_GAP, OWN_GAP);
-  pushAll(side("external", "dst"), 0, COLUMN_GAP);
+  pushAll(side("neighbour", right, "dst"), 0, COLUMN_GAP);
+  pushAll(ofRole("external", "dst"), 0, COLUMN_GAP);
 
   // Centre every column on the own block.
   const ownHeight = ownColumns.reduce((max, c) => Math.max(max, columnHeight(c)), 0);

@@ -1,6 +1,58 @@
 // The snapshot and diff shapes, mirroring blueprint/snapshot.py and blueprint/diff.py.
 
-export type Kind = "repo" | "system" | "container" | "component" | "external" | "actor";
+/** The levels of the map are repo › system › container › component; a component opens to its files, a file to its symbols. */
+export type Kind = "repo" | "system" | "container" | "component" | "file" | "symbol" | "external" | "actor";
+
+export interface CodeFile {
+  path: string;
+  /** The box that holds the file: its component, else its container; null when it is in no box. */
+  owner: string | null;
+  lines: number;
+  doc: string;
+  /** The packages outside the tree it imports. */
+  packages: string[];
+}
+
+export interface CodeSymbol {
+  /** "<file path>#<name>", the name running through what it is declared in: "Engine.decide". */
+  id: string;
+  file: string;
+  name: string;
+  kind: "class" | "method" | "function";
+  line: number;
+  /** The symbol it is declared inside: a class for a method, the outer function for an inner one. */
+  owner: string | null;
+  doc: string;
+}
+
+export interface CodeLink {
+  /** A symbol id, or a file path when the call is made at the top level of a module. */
+  src: string;
+  /** A symbol id or a file path; when `external`, the name of what is called. */
+  dst: string;
+  relation: "calls" | "indirect_call" | "inherits" | "extends" | "uses";
+  /** Where it happens, in the file of `src`. */
+  lines: number[];
+  /** An indirect call says how the function is handed over: argument, return, collection. */
+  context: string;
+  confidence: number;
+  external: boolean;
+}
+
+export interface CodeFileLink {
+  src: string;
+  dst: string;
+  calls: number;
+  imports: number;
+}
+
+/** What the files hold, for the two levels under a component. */
+export interface CodeGraph {
+  files: CodeFile[];
+  symbols: CodeSymbol[];
+  links: CodeLink[];
+  file_links: CodeFileLink[];
+}
 
 export interface Evidence {
   file: string;
@@ -69,6 +121,8 @@ export interface Snapshot {
   };
   unassigned: Record<string, string[]>;
   gaps: { adapter: string; reason: string; files: string[] }[];
+  /** Absent from a map made before the code levels existed. */
+  code?: CodeGraph | null;
 }
 
 export type ChangeState = "added" | "removed" | "renamed" | "moved" | "changed" | "unchanged";

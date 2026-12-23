@@ -406,6 +406,13 @@ select {
   text-overflow: ellipsis;
 }
 
+/* A file, a function or a class is a name out of the code: it is set like code. */
+.box[data-kind="file"] .box-name,
+.box[data-kind="symbol"] .box-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
 .box-changes {
   display: flex;
   gap: 6px;
@@ -733,6 +740,46 @@ select {
   overflow: visible;
   text-overflow: clip;
   overflow-wrap: anywhere;
+}
+
+/* A line of the inspector that opens what it names. */
+.row-pick {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-pick:hover {
+  color: var(--primary);
+}
+
+.row-plain {
+  padding: 1px 0;
+}
+
+/* A chip that goes somewhere: the component a file is in. */
+.chip-pick {
+  border: 1px solid transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip-pick:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.lede {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .stat {

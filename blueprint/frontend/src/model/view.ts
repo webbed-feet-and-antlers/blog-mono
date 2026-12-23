@@ -54,6 +54,8 @@ export interface ViewEdge {
   routeCount: number;
   evidence: Evidence[];
   state: ChangeState;
+  /** What the arrow is, in its own words ("imports ×2", "L144"); the label when it has one. */
+  note?: string;
 }
 
 export interface View {
@@ -63,6 +65,8 @@ export interface View {
   edges: ViewEdge[];
   /** Draw the focus as a dashed boundary around its children. */
   boundary: boolean;
+  /** Set on a level under a component: its files, or what one file declares. */
+  code?: "files" | "symbols";
 }
 
 /** Routes kept on a rolled-up edge for display; routeCount has the true total. */
@@ -123,6 +127,26 @@ export function nodesFor(snapshot: Snapshot, base: Snapshot | null): Map<string,
     for (const n of base.nodes) if (!nodes.has(n.id)) nodes.set(n.id, n);
   }
   return nodes;
+}
+
+/** How many code files each box holds. A component with no box inside it opens to them. */
+export function filesHeld(snapshot: Snapshot): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const file of snapshot.code?.files ?? []) {
+    if (file.owner) counts.set(file.owner, (counts.get(file.owner) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** The way back up: the focus's ancestors from the root, then the focus. */
+export function crumbsFor(nodes: Map<string, Node>, focus: Node): Crumb[] {
+  const crumbs: Crumb[] = [];
+  const seen = new Set<string>();
+  for (let cur: Node | undefined = focus; cur && !seen.has(cur.id); cur = cur.parent ? nodes.get(cur.parent) : undefined) {
+    seen.add(cur.id);
+    crumbs.unshift({ id: cur.id, name: cur.name, kind: cur.kind });
+  }
+  return crumbs;
 }
 
 export function buildView(snapshot: Snapshot, focusId: string, diff: Diff | null = null, base: Snapshot | null = null): View {
@@ -208,14 +232,16 @@ export function buildView(snapshot: Snapshot, focusId: string, diff: Diff | null
 
   const changes = rollup(byId, diff);
   const stateOf = (id: string): ChangeState => diff?.nodes[id]?.state ?? "unchanged";
+  const held = filesHeld(snapshot);
 
   function box(node: Node, role: Role): ViewBox {
+    const children = kids.get(node.id)?.length || held.get(node.id) || 0;
     return {
       id: node.id,
       node,
       role,
-      drill: (kids.get(node.id)?.length ?? 0) > 0 && role !== "external" && role !== "actor",
-      children: kids.get(node.id)?.length ?? 0,
+      drill: children > 0 && role !== "external" && role !== "actor",
+      children,
       state: stateOf(node.id),
       changes: changes.get(node.id) ?? null,
     };
@@ -278,14 +304,7 @@ export function buildView(snapshot: Snapshot, focusId: string, diff: Diff | null
     return diff?.edges?.[e.id]?.state ?? "unchanged";
   }
 
-  const crumbs: Crumb[] = [];
-  const seen = new Set<string>();
-  for (let cur: Node | undefined = focus; cur && !seen.has(cur.id); cur = cur.parent ? byId.get(cur.parent) : undefined) {
-    seen.add(cur.id);
-    crumbs.unshift({ id: cur.id, name: cur.name, kind: cur.kind });
-  }
-
-  return { focus, crumbs, boxes, edges, boundary: focus.kind !== "repo" };
+  return { focus, crumbs: crumbsFor(byId, focus), boxes, edges, boundary: focus.kind !== "repo" };
 }
 
 /** Compare mode with "hide unchanged": only what changed, and what it still connects to. */

@@ -1,5 +1,7 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
+import { fileAttrs, fileSubtitle, symbolAttrs, symbolSubtitle } from "../model/code.ts";
+import { plural } from "../model/format.ts";
 import { serviceLine, type ViewBox } from "../model/view.ts";
 
 export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean; away: boolean }, "box">;
@@ -8,6 +10,9 @@ export type BoundaryFlowNode = Node<{ title: string }, "boundary">;
 function subtitle(box: ViewBox): string {
   if (box.folds) return serviceLine(box.folds);
   const n = box.node;
+  // The name says "decide"; the line under it says whose it is: "in RecommendationEngine".
+  if (n.kind === "file") return fileSubtitle(fileAttrs(n));
+  if (n.kind === "symbol") return symbolSubtitle(symbolAttrs(n));
   const parts: string[] = [];
   // A component owns files; the levels above it own boxes.
   if (n.kind === "component") parts.push(`${n.file_count} ${n.file_count === 1 ? "file" : "files"}`);
@@ -18,6 +23,17 @@ function subtitle(box: ViewBox): string {
   return parts.join(" · ");
 }
 
+/** What the name of a box spells out in full when the mouse rests on it. */
+function fullTitle(box: ViewBox): string {
+  if (box.folds) return `${box.node.name}: ${box.folds.map((f) => f.box.node.name).join(", ")}`;
+  if (box.node.kind === "file") {
+    const file = fileAttrs(box.node);
+    return `${file.path} — ${plural(file.lines, "line")}`;
+  }
+  if (box.node.kind === "symbol") return `${symbolAttrs(box.node).full} — ${box.node.id.split("#")[0]}`;
+  return box.node.name;
+}
+
 // Handles: "in" on the left, "in-r" on the right for edges that come back,
 // "out" on the right. The router picks which one an edge enters by.
 export function BoxNode({ data }: NodeProps<BoxFlowNode>) {
@@ -25,10 +41,13 @@ export function BoxNode({ data }: NodeProps<BoxFlowNode>) {
   const state = competing ? box.state : "unchanged";
   const sub = subtitle(box);
   return (
-    <div className={`box role-${box.role} state-${state}${selected ? " is-selected" : ""}${away ? " is-away" : ""}${box.folds ? " is-fold" : ""}`}>
+    <div
+      className={`box role-${box.role} state-${state}${selected ? " is-selected" : ""}${away ? " is-away" : ""}${box.folds ? " is-fold" : ""}`}
+      data-kind={box.node.kind}
+    >
       <Handle type="target" position={Position.Left} id="in" className="handle" />
       <Handle type="target" position={Position.Right} id="in-r" className="handle handle-quiet" />
-      <div className="box-name" title={box.folds ? `${box.node.name}: ${box.folds.map((f) => f.box.node.name).join(", ")}` : box.node.name}>
+      <div className="box-name" title={fullTitle(box)}>
         {box.node.name}
         {box.drill && (
           <span className="box-chevron" title="Double-click to open">

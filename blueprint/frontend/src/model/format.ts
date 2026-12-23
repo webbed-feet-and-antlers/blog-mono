@@ -28,6 +28,7 @@ export function refLabel(ref: string): string {
   return ref.replace(/\b[0-9a-f]{40}\b/gi, (sha) => shortSha(sha));
 }
 
-export function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+/** "1 file", "2 files"; the plural is named when it is not the noun with an s: plural(2, "class", "classes"). */
+export function plural(count: number, noun: string, pluralNoun = `${noun}s`): string {
+  return `${count} ${count === 1 ? noun : pluralNoun}`;
 }
