@@ -38,12 +38,16 @@ function BoxInspector({ box }: { box: ViewBox }) {
       <h2 className="inspector-title">{n.name}</h2>
       <div className="chips">
         <span className="chip chip-primary">{n.kind}</span>
-        <span className="chip" title="declared: in the manifest · extracted: from code · auto: derived">
+        <span className="chip" title="declared: changed in the manifest, by a pin or a name · extracted: read from code · auto: derived">
           {n.source}
         </span>
         {n.tech && <span className="chip">{n.tech}</span>}
         {typeof platform === "string" && platform && <span className="chip">{platform}</span>}
-        {fit && <span className="chip">fit {fit}</span>}
+        {fit && (
+          <span className="chip" title="Share of these files' dependencies that stay inside the box">
+            deps inside {fit}
+          </span>
+        )}
       </div>
       {box.state !== "unchanged" && (
         <p className={`state-line state-text-${box.state}`}>This box is {box.state} in the comparison.</p>
