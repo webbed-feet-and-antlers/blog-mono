@@ -71,6 +71,7 @@ class CodeFile(BaseModel):
     owner: str | None = None
     lines: int = 0
     doc: str = ""  # the module docstring, summarised
+    packages: list[str] = Field(default_factory=list)  # the packages outside the tree it imports
 
 
 class CodeSymbol(BaseModel):

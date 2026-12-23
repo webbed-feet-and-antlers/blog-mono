@@ -8,7 +8,7 @@ import pytest
 
 from blueprint.snapshot import CodeFileLink
 from blueprint.sources.graphify import (
-    GraphFormatError, GraphifyError, GraphifyShim, collapse, file_links, symbol_graph,
+    GraphFormatError, GraphifyError, GraphifyShim, collapse, file_facts, file_links, symbol_graph,
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "graph.sample.json"
@@ -227,6 +227,15 @@ def test_a_graph_without_nodes_is_rejected_for_the_code_graph_too():
 # --- file_links: the file graph, for the level under a component --------------
 
 
+def test_a_file_lists_the_packages_it_imports():
+    code = file_facts(symbol_graph(load()), collapse(load()))
+    files = {f.path: f.packages for f in code.files}
+
+    assert files["app/routes/activity.py"] == ["json"]
+    assert files["frontend/src/components/Auth.tsx"] == ["@clerk/clerk-react"]
+    assert files["app/events/domain.py"] == []
+
+
 def test_file_links_are_the_imports_and_calls_between_files():
     assert [f for f in file_links(collapse(load())) if f.src == "app/routes/activity.py"] == [
         CodeFileLink(src="app/routes/activity.py", dst="app/events/domain.py", calls=1, imports=0),
@@ -287,6 +296,7 @@ def test_shim_keeps_the_code_graph_and_says_how_long_each_file_is(tree, tmp_path
     domain = next(f for f in graph.code.files if f.path == DOMAIN)
     assert domain.lines == 2
     assert any(f"{TRACKER}.run" in (link.src, link.dst) for link in graph.code.links)
+    assert next(f for f in graph.code.files if f.path == "app/routes/activity.py").packages == ["json"]
     init = next(f for f in graph.code.file_links if f.src == "app/routes/__init__.py")
     assert (init.dst, init.imports) == ("app/schemas.py", 2)
 

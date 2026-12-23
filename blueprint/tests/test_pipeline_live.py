@@ -71,4 +71,7 @@ def test_the_map_keeps_what_a_file_holds_down_to_its_functions(tmp_path: Path):
     assert [
         (link.dst, link.lines) for link in code.links if link.src == decide and not link.external
     ] == [(f"{engine}#RecommendationEngine._pick_alternatives", [144])]
-    assert next(f for f in code.files if f.path == engine).owner == "cmp-inkpens-study-recommend"
+    engine_file = next(f for f in code.files if f.path == engine)
+    assert (engine_file.owner, engine_file.packages) == (
+        "cmp-inkpens-study-recommend", ["logging", "random", "typing", "uuid"],
+    )

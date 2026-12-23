@@ -300,6 +300,18 @@ def file_links(graph: FileGraph) -> list[CodeFileLink]:
     ]
 
 
+def file_facts(code: CodeGraph, files: FileGraph) -> CodeGraph:
+    """The code graph completed from the file graph: what each file imports from
+    outside the tree, and the imports and calls between files."""
+    packages = {path: sorted(names) for path, names in files.external_imports.items()}
+    return code.model_copy(
+        update={
+            "files": [file.model_copy(update={"packages": packages.get(file.path, [])}) for file in code.files],
+            "file_links": file_links(files),
+        }
+    )
+
+
 class GraphifyShim(FileGraphSource):
     """Run Graphify and read back a file graph.
 
@@ -334,6 +346,7 @@ class GraphifyShim(FileGraphSource):
         except FileNotFoundError as exc:
             raise GraphifyError(f"graphify wrote no graph.json at {path}") from exc
         out = collapse(graph, self._exclude)
-        out.code = symbol_graph(graph, self._exclude, lines=lambda rel: _line_count(tree / rel))
-        out.code.file_links = file_links(out)
+        out.code = file_facts(
+            symbol_graph(graph, self._exclude, lines=lambda rel: _line_count(tree / rel)), out
+        )
         return out
