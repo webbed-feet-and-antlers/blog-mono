@@ -60,6 +60,27 @@ def test_a_renamed_box_is_changed_with_the_field_that_moved():
     assert "name" in result.nodes["ctr-api"].detail
 
 
+def test_a_whole_system_on_one_side_only_is_added_or_removed():
+    base = build_snapshot(extraction())
+    files = sorted(FILES + ["kg/main.py", "kg/parse.py"])
+    edges = EDGES + [("kg/main.py", "kg/parse.py", 1.0)]
+    facts = FACTS + [deployed("kg", "kg/Dockerfile", "service", ["kg"], "Python", "Fly.io")]
+    head = build_snapshot(Extraction("demo", "kg", "d" * 40, files, file_graph(files, edges), facts, [], "stub", "0"))
+    assert any(n.id == "sys-kg" for n in head.nodes), "the fixture adds a system"
+
+    forward = diff_snapshots(base, head)
+
+    assert states(forward, "sys-kg") == [("sys-kg", "added")]
+    assert states(forward, "ctr-kg") == [("ctr-kg", "added")]
+    # Every box on either side is accounted for, so nothing is silently missing.
+    assert {n.id for n in head.nodes} | {n.id for n in base.nodes} <= set(forward.nodes)
+
+    backward = diff_snapshots(head, base)
+
+    assert states(backward, "sys-kg") == [("sys-kg", "removed")]
+    assert {n.id for n in head.nodes} | {n.id for n in base.nodes} <= set(backward.nodes)
+
+
 def test_a_new_route_on_an_existing_edge_changes_the_edge():
     base = build_snapshot(extraction())
     facts = FACTS + [

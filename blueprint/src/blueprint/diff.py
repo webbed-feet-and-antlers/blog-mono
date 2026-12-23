@@ -125,6 +125,16 @@ def diff_snapshots(
         changes.setdefault(after.id, Change(id=after.id, state="added"))
     for before in unmatched_removed:
         changes[before.id] = Change(id=before.id, state="removed", detail=f"{len(before.files)} files")
+    # Boxes with no files to match by (systems, externals, actors) that exist on
+    # one side only are plainly added or removed. A renamed box's old id is not
+    # a removal: it lives on under a new id.
+    renamed_away = {before for before, after in id_map.items() if before != after}
+    for node_id, after in head_nodes.items():
+        if node_id not in base_nodes:
+            changes.setdefault(node_id, Change(id=node_id, state="added"))
+    for node_id, before in base_nodes.items():
+        if node_id not in head_nodes and node_id not in renamed_away:
+            changes.setdefault(node_id, Change(id=node_id, state="removed", detail=f"{len(before.files)} files"))
 
     base_edges = {edge_id(id_map.get(e.src, e.src), id_map.get(e.dst, e.dst), e.kind): e for e in base.edges}
     head_edges = {e.id: e for e in head.edges}
