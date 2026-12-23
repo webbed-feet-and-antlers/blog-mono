@@ -1,0 +1,45 @@
+[project]
+name = "blueprint"
+version = "0.1.0"
+description = "Read-only architecture maps, extracted deterministically from a git ref"
+requires-python = ">=3.13"
+dependencies = [
+    # Code-level graph (tree-sitter). Pinned exactly: Graphify ships often and
+    # bumps its AST cache schema between releases (see sources/graphify.py).
+    "graphifyy==0.9.132",
+    # Community detection with warm start and fixed membership. GPL-3: fine
+    # for a local personal tool, revisit before distributing.
+    "leidenalg==0.12.0",
+    "igraph==1.0.0",
+    "numpy>=2.0",
+    "scipy>=1.14",
+    "pyyaml>=6.0",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/blueprint"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "hypothesis>=6.100",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_test_loop_scope = "session"
+asyncio_default_fixture_loop_scope = "session"
+testpaths = ["tests"]
+markers = [
+    "slow: runs the real pipeline on this repository (opt in with -m slow)",
+]
