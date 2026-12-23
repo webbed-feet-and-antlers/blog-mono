@@ -71,6 +71,8 @@ class Snapshot(BaseModel):
     ref: str
     commit: str
     generated_at: str
+    # What made this map: the pipeline's code and the manifest (see maker.py).
+    made_by: str = ""
     tool: dict = Field(default_factory=dict)
     params: dict = Field(default_factory=dict)
     root: str = "repo"

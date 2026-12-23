@@ -7,12 +7,13 @@ from pathlib import Path
 from .diff import Diff, diff_snapshots
 from .extract import extract
 from .git import GitRepo
+from .maker import maker
 from .model.assemble import build_snapshot
 from .model.manifest import MANIFEST_PATH, Manifest, freeze
 from .model.params import Params
 from .snapshot import Snapshot
 from .sources.types import FileGraphSource
-from .store import SnapshotStore
+from .store import SnapshotNotFound, SnapshotStore
 
 
 def take_snapshot(
@@ -24,6 +25,7 @@ def take_snapshot(
     manifest = Manifest.load(manifest_path) if manifest_path else None
     extraction = extract(repo, ref, scratch, source)
     snapshot = build_snapshot(extraction, params, manifest)
+    snapshot.made_by = maker(manifest_path)
     return SnapshotStore(scratch).save(snapshot)
 
 
@@ -40,16 +42,36 @@ def write_manifest(
     return manifest
 
 
+def fresh_snapshot(
+    repo: GitRepo, commit: str, scratch: Path, manifest_path: Path | None = None,
+    params: Params | None = None, source: FileGraphSource | None = None,
+) -> Snapshot:
+    """The map of `commit` as the pipeline makes it now. One in the store that
+    was made by an earlier pipeline, or an earlier manifest, is taken again:
+    only maps made the same way can be compared."""
+    store = SnapshotStore(scratch)
+    if not store.path(commit).is_file():
+        raise SnapshotNotFound(f"no snapshot for commit {commit}")
+    stored = store.load(commit)
+    mark = maker(manifest_path)
+    if stored.made_by == mark:
+        return stored
+    snapshot = take_snapshot(repo, commit, scratch, manifest_path, params, source)
+    # It was taken by id; it keeps the name it was first taken under.
+    snapshot.ref = stored.ref
+    return store.save(snapshot)
+
+
 def ensure_snapshot(
     repo: GitRepo, ref: str, scratch: Path, manifest_path: Path | None = None,
     params: Params | None = None, source: FileGraphSource | None = None,
 ) -> Snapshot:
-    """Take the snapshot for `ref` unless this commit already has one."""
+    """The map of `ref` as the pipeline makes it now, taking it if there is none."""
     sha = repo.rev_parse(ref)
     store = SnapshotStore(scratch)
-    if store.path(sha).is_file():
-        return store.load(sha)
-    return take_snapshot(repo, ref, scratch, manifest_path, params, source)
+    if not store.path(sha).is_file():
+        return take_snapshot(repo, ref, scratch, manifest_path, params, source)
+    return fresh_snapshot(repo, sha, scratch, manifest_path, params, source)
 
 
 def diff_refs(
@@ -71,4 +93,4 @@ def diff_refs(
     return result
 
 
-__all__ = ["MANIFEST_PATH", "diff_refs", "take_snapshot", "write_manifest"]
+__all__ = ["MANIFEST_PATH", "diff_refs", "fresh_snapshot", "take_snapshot", "write_manifest"]
