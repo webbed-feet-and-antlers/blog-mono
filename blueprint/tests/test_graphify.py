@@ -60,6 +60,13 @@ def test_excluded_prefixes_drop_their_nodes_and_edges_but_keep_the_rest():
     assert ("app/routes/__init__.py", "app/schemas.py") in graph.edges
 
 
+def test_manifests_graphify_reads_as_code_are_not_source_files():
+    # Graphify parses JSON with its own grammar and files it under "code".
+    graph = collapse(load())
+    assert "frontend/package.json" not in graph.files
+    assert "frontend/src/components/Auth.tsx" in graph.files
+
+
 def test_a_graph_without_nodes_is_rejected_with_a_readable_error():
     with pytest.raises(GraphFormatError, match="nodes"):
         collapse({"edges": []})

@@ -15,6 +15,7 @@
     {"id": "json", "label": "json", "file_type": "concept", "type": "external", "external": true, "source_file": ""},
     {"id": "ref_clerk_clerk_react", "label": "@clerk/clerk-react", "file_type": "concept", "source_file": "frontend/package.json", "source_location": "L12", "_origin": "ast"},
     {"id": "web_auth", "label": "Auth.tsx", "file_type": "code", "source_file": "frontend/src/components/Auth.tsx", "source_location": "L1", "_origin": "ast"},
+    {"id": "frontend_package", "label": "package.json", "file_type": "code", "source_file": "frontend/package.json", "source_location": "L1", "_origin": "ast"},
     {"id": "agents_skill_template_main", "label": "main.tsx", "file_type": "code", "source_file": ".agents/skills/x/templates/main.tsx", "source_location": "L1", "_origin": "ast"}
   ],
   "edges": [

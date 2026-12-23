@@ -8,7 +8,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from ..paths import DEFAULT_EXCLUDES
+from ..paths import DEFAULT_EXCLUDES, is_code
 from .types import CALL_WEIGHT, IMPORT_WEIGHT, INFERRED_DEFAULT, FileEdge, FileGraph, FileGraphSource
 
 # Symbol relations that link two files once their endpoints are collapsed.
@@ -76,9 +76,11 @@ def collapse(graph: dict, exclude: Sequence[str] = DEFAULT_EXCLUDES) -> FileGrap
     out = FileGraph()
     for node in nodes:
         path = _source_file(node)
-        if node.get("file_type") == "code" and path and not _is_external(node):
-            if not any(path.startswith(prefix) for prefix in exclude):
-                out.files.add(path)
+        if node.get("file_type") != "code" or not path or _is_external(node):
+            continue
+        # Graphify calls JSON "code" too; Blueprint's own definition decides.
+        if is_code(path) and not any(path.startswith(prefix) for prefix in exclude):
+            out.files.add(path)
 
     for edge in edges:
         src = by_id.get(edge.get("source"))
