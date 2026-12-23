@@ -360,6 +360,15 @@ select {
   box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
 }
 
+/* A fold is several services in one box; it is drawn as a short stack. */
+.box.is-fold {
+  box-shadow: 3px 3px 0 #e1e4ec, var(--shadow);
+}
+
+.box.is-selected.is-fold {
+  box-shadow: 0 0 0 3px var(--primary-soft), var(--shadow);
+}
+
 /* While a box or an arrow is selected, what it is not joined to steps back. */
 .box.is-away {
   opacity: 0.32;
@@ -556,6 +565,26 @@ select {
   width: 1px;
   height: 14px;
   background: var(--line);
+}
+
+.legend-toggle {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.legend-toggle:hover {
+  border-color: #c7cdfb;
+  color: var(--ink);
+}
+
+.legend-toggle[aria-pressed="true"] {
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 /* Sidebar */

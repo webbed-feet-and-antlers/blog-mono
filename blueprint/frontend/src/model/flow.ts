@@ -3,7 +3,7 @@ import type { Edge, Node } from "@xyflow/react";
 import type { Layout, Placed, Rect } from "./layout.ts";
 import { routeEdges } from "./route.ts";
 import type { ChangeState } from "./types.ts";
-import type { View, ViewEdge } from "./view.ts";
+import { FOLD_ID, type View, type ViewEdge } from "./view.ts";
 
 export interface Position {
   x: number;
@@ -71,6 +71,7 @@ export function shortRoute(route: string): string {
 /** How much an edge stands for. Several routes are counted; every route is in the inspector. */
 export function edgeLabel(e: ViewEdge): string {
   if (e.routes.length > 0) return e.routeCount > 1 ? `${e.routeCount} routes` : shortRoute(e.routes[0]);
+  if (e.dst === FOLD_ID) return `${e.count} service${e.count === 1 ? "" : "s"}`;
   if (e.kind === "deploy") return "deploys to";
   if (e.kind === "external") return e.count > 1 ? `uses ×${e.count}` : "uses";
   return e.count > 1 ? `×${e.count}` : "";

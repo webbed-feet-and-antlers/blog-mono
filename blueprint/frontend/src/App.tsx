@@ -8,7 +8,7 @@ import { ComparePanel, CoveragePanel } from "./components/Panels.tsx";
 import type { Position } from "./model/flow.ts";
 import { layout } from "./model/layout.ts";
 import type { Diff, Snapshot, SnapshotSummary } from "./model/types.ts";
-import { buildView, hideUnchanged } from "./model/view.ts";
+import { buildView, foldServices, hideUnchanged } from "./model/view.ts";
 
 type Tab = "box" | "changes" | "coverage";
 
@@ -41,6 +41,8 @@ export default function App() {
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, Position>>({});
   const [panel, setPanel] = useState<Panel>("closed");
+  // Services are folded into one box per view until the reader asks otherwise.
+  const [foldOn, setFoldOn] = useState(true);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,13 +163,16 @@ export default function App() {
     () => (snapshot ? buildView(snapshot, focusId, diff, baseSnapshot) : null),
     [snapshot, focusId, diff, baseSnapshot],
   );
-  const view = useMemo(
-    () => (fullView && diff && hideUnchangedOn ? hideUnchanged(fullView) : fullView),
-    [fullView, diff, hideUnchangedOn],
-  );
+  const view = useMemo(() => {
+    if (!fullView) return null;
+    const shown = foldOn ? foldServices(fullView) : fullView;
+    return diff && hideUnchangedOn ? hideUnchanged(shown) : shown;
+  }, [fullView, diff, hideUnchangedOn, foldOn]);
   const placed = useMemo(() => (view ? layout(view) : null), [view]);
   const box = view?.boxes.find((b) => b.id === selectedId) ?? null;
   const edge = view?.edges.find((e) => e.id === selectedEdge) ?? null;
+  // Whether there is anything to fold comes from the unfolded view.
+  const foldable = useMemo(() => (fullView ? foldServices(fullView) !== fullView : false), [fullView]);
 
   // Opening a level, or clicking the empty canvas, closes the panel: the map
   // has the window again. Picking a box or an arrow opens it on that.
@@ -200,6 +205,11 @@ export default function App() {
     setSelectedEdge(null);
     setPanel("closed");
   }, []);
+  // Folding is a new picture: whatever was selected may no longer be on it.
+  const toggleFold = useCallback(() => {
+    setFoldOn((on) => !on);
+    closePanel();
+  }, [closePanel]);
   const move = useCallback((id: string, position: Position) => {
     setOverrides((previous) => ({ ...previous, [id]: position }));
   }, []);
@@ -264,6 +274,7 @@ export default function App() {
                 selectedId={selectedId}
                 selectedEdge={selectedEdge}
                 overrides={overrides}
+                fold={{ available: foldable, on: foldOn, onToggle: toggleFold }}
                 onSelect={select}
                 onSelectEdge={selectEdge}
                 onDrill={drill}
@@ -306,7 +317,7 @@ export default function App() {
               </button>
             </div>
             <div className="panel" role="tabpanel">
-              {panel === "box" && <Inspector box={box} edge={edge} />}
+              {panel === "box" && <Inspector box={box} edge={edge} onUnfold={foldOn ? toggleFold : undefined} />}
               {panel === "changes" &&
                 (diff ? (
                   <ComparePanel diff={diff} baseSnapshot={baseSnapshot} hideUnchanged={hideUnchangedOn} onHideUnchanged={setHideUnchangedOn} />

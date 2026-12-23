@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { Edge, Node, Snapshot } from "./types.ts";
 import { FADED, labelShown, toFlow } from "./flow.ts";
 import { layout } from "./layout.ts";
-import { buildView } from "./view.ts";
+import { FOLD_ID, buildView, foldServices } from "./view.ts";
 
 function node(id: string, kind: Node["kind"], parent: string | null, name = id): Node {
   return { id, kind, parent, name, source: "auto", files: [], file_count: 0, badges: [], routes_exposed: [], routes_called: [], evidence: [], attrs: {} };
@@ -61,6 +61,26 @@ test("an http edge is labelled with its size, or its one route kept short enough
   assert.equal(labels.find((e) => e.target === "ext-clerk")?.label, "GET /api/x");
   assert.equal(labels.find((e) => e.id === "cmp-a|cmp-b|http")?.label, "DELETE …/content/{}");
   assert.equal(labels.find((e) => e.id === "cmp-a|cmp-b|code")?.label, "", "a single plain link needs no label");
+});
+
+test("an arrow into the fold says how many services it stands for", () => {
+  const many: Snapshot = {
+    ...snapshot,
+    nodes: [...snapshot.nodes, node("ext-supabase", "external", "repo", "Supabase"), node("ext-openrouter", "external", "repo", "OpenRouter")],
+    edges: [
+      ...snapshot.edges,
+      edge("cmp-a", "ext-supabase", "external"), edge("cmp-a", "ext-openrouter", "external"), edge("cmp-b", "ext-clerk", "external"),
+    ],
+  };
+  const view = foldServices(buildView(many, "ctr-api"));
+  const { edges } = toFlow(view, layout(view), opts);
+  const into = Object.fromEntries(edges.filter((e) => e.target === FOLD_ID).map((e) => [e.id, e.label]));
+  // A call to a route keeps its routes as its label, as anywhere else.
+  assert.deepEqual(into, {
+    [`cmp-a|${FOLD_ID}|external`]: "2 services",
+    [`cmp-b|${FOLD_ID}|external`]: "1 service",
+    [`cmp-b|${FOLD_ID}|http`]: "3 routes",
+  });
 });
 
 test("while comparing, a changed edge takes its change colour", () => {
@@ -190,6 +210,40 @@ test("a label sits on the edge's own lane or vertical run, where it collides wit
   const fromA = edges.filter((e) => e.source === "cmp-a" && e.target.startsWith("ext-"));
   const spots = new Set(fromA.map((e) => `${Math.round(labelOf(e).y)}`));
   assert.equal(spots.size, fromA.length);
+});
+
+test("a lone arrow through a gap runs down the middle of it", () => {
+  const view = buildView(snapshot, "ctr-api");
+  const { nodes, edges } = toFlow(view, layout(view), opts);
+  const across = nodes.filter((n) => n.id === "cmp-b" || n.id === "ext-clerk");
+  const gap = (across.find((n) => n.id === "cmp-b")!.position.x + 200 + across.find((n) => n.id === "ext-clerk")!.position.x) / 2;
+  const run = pointsOf(edges.find((e) => e.id === "cmp-b|ext-clerk|http")!)[1];
+  assert.equal(run.x, gap);
+  assert.equal(labelOf(edges.find((e) => e.id === "cmp-b|ext-clerk|http")!).x, gap, "and its label is on the run");
+});
+
+test("arrows that cross one gap at the same heights each take their own line, all inside the gap", () => {
+  // a sits above b; a uses E2 and b uses E1, so the two arrows cross.
+  const crossing: Snapshot = {
+    ...snapshot,
+    nodes: [
+      node("repo", "repo", null), node("sys-api", "system", "repo", "API"), node("ctr-api", "container", "sys-api", "api"),
+      node("cmp-a", "component", "ctr-api", "a"), node("cmp-b", "component", "ctr-api", "b"),
+      node("ext-e1", "external", "repo", "E1"), node("ext-e2", "external", "repo", "E2"),
+    ],
+    edges: [edge("cmp-a", "ext-e2", "external"), edge("cmp-b", "ext-e1", "external")],
+  };
+  const view = buildView(crossing, "ctr-api");
+  const { nodes, edges } = toFlow(view, layout(view), opts);
+  const a = nodes.find((n) => n.id === "cmp-a")!;
+  const e1 = nodes.find((n) => n.id === "ext-e1")!;
+  const runs = edges.map((e) => pointsOf(e)[1].x);
+  assert.notEqual(runs[0], runs[1], "two runs at one x would draw as one line");
+  for (const x of runs) {
+    assert.ok(x > a.position.x + a.width! && x < e1.position.x, `run at ${x} is inside the gap`);
+  }
+  // The arrow from the upper box takes the upper line's side... whichever it is, each label is on its own run.
+  for (const e of edges) assert.equal(labelOf(e).x, pointsOf(e)[1].x);
 });
 
 type FlowEdge = ReturnType<typeof toFlow>["edges"][number];

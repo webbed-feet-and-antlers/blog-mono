@@ -15,6 +15,8 @@ export interface CanvasProps {
   selectedId: string | null;
   selectedEdge: string | null;
   overrides: Record<string, Position>;
+  /** Whether the view's services can be folded, whether they are, and how to switch. */
+  fold: { available: boolean; on: boolean; onToggle: () => void };
   onSelect: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
   onDrill: (id: string) => void;
@@ -162,6 +164,20 @@ function Canvas(props: CanvasProps) {
             {kind}
           </span>
         ))}
+        {props.fold.available && (
+          <>
+            <span className="legend-sep" />
+            <button
+              type="button"
+              className="legend-toggle"
+              aria-pressed={props.fold.on}
+              title={props.fold.on ? "One box for every service this view uses" : "Each service in a box of its own"}
+              onClick={props.fold.onToggle}
+            >
+              Services: {props.fold.on ? "folded" : "one by one"}
+            </button>
+          </>
+        )}
         {props.competing && (
           <>
             <span className="legend-sep" />

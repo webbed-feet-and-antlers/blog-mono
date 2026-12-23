@@ -3,6 +3,8 @@ import type { ViewBox, ViewEdge } from "../model/view.ts";
 export interface InspectorProps {
   box: ViewBox | null;
   edge: ViewEdge | null;
+  /** Offered on a fold: open it back into one box per service. */
+  onUnfold?: () => void;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -129,6 +131,44 @@ function BoxInspector({ box }: { box: ViewBox }) {
   );
 }
 
+/** The fold: one box standing for every service the view uses. */
+function FoldInspector({ box, onUnfold }: { box: ViewBox; onUnfold?: () => void }) {
+  const folds = box.folds ?? [];
+  return (
+    <>
+      <h2 className="inspector-title">{box.node.name}</h2>
+      <div className="chips">
+        <span className="chip chip-primary">services</span>
+        <span className="chip" title="Several services in one box, so the map stays readable">
+          folded
+        </span>
+      </div>
+      {box.state !== "unchanged" && (
+        <p className={`state-line state-text-${box.state}`}>A change among these services is {box.state} in the comparison.</p>
+      )}
+      <Delta box={box} />
+      {onUnfold && (
+        <p>
+          <button type="button" className="btn" onClick={onUnfold}>
+            Show each service
+          </button>
+        </p>
+      )}
+      <Section title={`Services (${folds.length})`}>
+        <ul className="list list-wrap">
+          {folds.map(({ box: service, usedBy }) => (
+            <li key={service.id}>
+              <span className={service.state === "unchanged" ? undefined : `state-text-${service.state}`}>{service.node.name}</span>
+              <span className="muted"> — used by {usedBy.join(", ")}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <div className="id-line mono">{box.id}</div>
+    </>
+  );
+}
+
 function EdgeInspector({ edge }: { edge: ViewEdge }) {
   const links = `${edge.count} call${edge.count === 1 ? "" : "s"}`;
   const title =
@@ -175,7 +215,7 @@ function EdgeInspector({ edge }: { edge: ViewEdge }) {
   );
 }
 
-export function Inspector({ box, edge }: InspectorProps) {
+export function Inspector({ box, edge, onUnfold }: InspectorProps) {
   if (edge) {
     return (
       <div className="panel-body">
@@ -188,7 +228,7 @@ export function Inspector({ box, edge }: InspectorProps) {
   }
   return (
     <div className="panel-body">
-      <BoxInspector box={box} />
+      {box.folds ? <FoldInspector box={box} onUnfold={onUnfold} /> : <BoxInspector box={box} />}
     </div>
   );
 }
