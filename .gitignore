@@ -250,6 +250,9 @@ study-app/backend/evals/reports/*
 .blueprint/
 **/graphify-out/
 
+# Mimosa security-hook state (per session, local)
+.mimosa/
+
 .env
 .env.local
 
