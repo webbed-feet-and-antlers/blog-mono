@@ -32,6 +32,13 @@ class Commit:
     files: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Ref:
+    name: str
+    sha: str
+    date: str
+
+
 class GitRepo:
     def __init__(self, root: Path) -> None:
         self.root = root
@@ -83,6 +90,28 @@ class GitRepo:
         proc.stdout.close()
         if proc.wait() != 0:
             raise GitError(f"git archive {sha} failed")
+
+    def head_ref(self) -> str:
+        """The checked-out branch, or HEAD when detached."""
+        proc = subprocess.run(
+            ["git", "-C", str(self.root), "symbolic-ref", "--quiet", "--short", "HEAD"],
+            capture_output=True, text=True,
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else "HEAD"
+
+    def list_refs(self) -> list[Ref]:
+        """Branches (local and remote) and tags, by name."""
+        out = self.run(
+            "for-each-ref",
+            "--format=%(refname:short)%09%(objectname)%09%(committerdate:iso8601)",
+            "refs/heads", "refs/remotes", "refs/tags",
+        )
+        refs = []
+        for line in out.splitlines():
+            name, sha, date = (line.split("\t") + ["", ""])[:3]
+            if not name.endswith("/HEAD"):
+                refs.append(Ref(name, sha, date))
+        return sorted(refs, key=lambda ref: ref.name)
 
     def merge_base(self, a: str, b: str) -> str:
         return self.run("merge-base", a, b).strip()

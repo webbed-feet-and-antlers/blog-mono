@@ -61,6 +61,26 @@ def test_recent_commits_lists_files_per_commit_newest_first(make_repo):
     ]
 
 
+def test_list_refs_names_branches_and_tags_with_their_commits(make_repo):
+    root, shas = make_repo([{"a.txt": "1\n"}, {"b.txt": "2\n"}])
+    repo = GitRepo(root)
+    repo.run("branch", "-q", "feature", shas[0])
+    repo.run("tag", "v1", shas[1])
+
+    refs = {ref.name: ref.sha for ref in repo.list_refs()}
+
+    assert refs == {"feature": shas[0], "main": shas[1], "v1": shas[1]}
+
+
+def test_head_ref_is_the_branch_name_or_HEAD_when_detached(make_repo):
+    root, shas = make_repo([{"a.txt": "1\n"}])
+    repo = GitRepo(root)
+
+    assert repo.head_ref() == "main"
+    repo.run("checkout", "-q", "--detach", shas[0])
+    assert repo.head_ref() == "HEAD"
+
+
 def test_name_comes_from_the_origin_remote_else_the_directory(make_repo, tmp_path):
     root, _ = make_repo([{"a.txt": "1\n"}], remote="git@github.com:nathanp99/blog-mono.git")
     plain, _ = make_repo([{"a.txt": "1\n"}])

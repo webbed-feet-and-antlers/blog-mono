@@ -7,6 +7,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import uvicorn
+
+from .api.main import create_app
 from .config import SCRATCH_DIR, Config
 from .extract import extract
 from .git import GitError, GitRepo
@@ -120,6 +123,13 @@ def _diff(args: argparse.Namespace, source: FileGraphSource | None) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace, _source: FileGraphSource | None) -> int:
+    config = _config(args)
+    print(f"blueprint: serving {config.repo_root.name} on http://{args.host}:{args.port}")
+    uvicorn.run(create_app(config), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None, source: FileGraphSource | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="blueprint", description="Read-only architecture maps of a git ref."
@@ -135,9 +145,16 @@ def main(argv: list[str] | None = None, source: FileGraphSource | None = None) -
     differ.add_argument("--repo", type=Path)
     differ.add_argument("--scratch", type=Path)
     differ.add_argument("--manifest", type=Path)
+    serve = commands.add_parser("serve", help="serve the API (and the built web app) locally")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8001)
+    serve.add_argument("--repo", type=Path)
+    serve.add_argument("--scratch", type=Path)
     args = parser.parse_args(argv)
     try:
-        return {"facts": _facts, "snapshot": _snapshot, "freeze": _freeze, "diff": _diff}[args.command](args, source)
+        return {"facts": _facts, "snapshot": _snapshot, "freeze": _freeze, "diff": _diff, "serve": _serve}[
+            args.command
+        ](args, source)
     except (GitError, GraphifyError) as exc:
         print(f"blueprint: {exc}", file=sys.stderr)
         return 2
