@@ -1,12 +1,148 @@
 # Blueprint
 
-A read-only architecture map of a git ref, extracted deterministically, with a
-visual diff between two commits. MVP of phase 1 ("read-only map") from the
-Blueprint design: prove that a map of a messy repo can be derived from the code
-and deploy manifests, and used to re-onboard ("what did this branch add?").
+A read-only architecture map of a git ref, extracted deterministically from the
+code, with a visual diff between two commits. It exists to re-onboard you on
+this repository: what the systems are, what talks to what, and what a branch
+added. MVP of phase 1 ("read-only map") from the Blueprint design.
 
-Status: MVP in progress. Nothing here changes a repository; every run works on
-a throwaway `git archive` copy and writes only to `.blueprint/`.
+Nothing here changes a repository. Every run works on a throwaway `git archive`
+copy and writes only to `.blueprint/`. There is no LLM anywhere in it.
+
+## Quick start
+
+```
+task blueprint:install      # uv + npm
+task blueprint:dev          # API on :8001, web app on http://localhost:5174
+```
+
+`blueprint:dev` runs the web app with live reload and proxies `/api` to the
+backend. To serve the built app from the backend alone, as one process:
+
+```
+npm --prefix blueprint/frontend run build
+task blueprint:backend      # http://localhost:8001
+```
+
+Type a ref such as `main` and press **Extract** (about 3 s on this repository).
+The first run installs nothing else; the map appears at the context level.
+
+## Reading the map
+
+- **Context view** (the repository): systems on the left, the people who use
+  them (actors), and the services they talk to (externals).
+- **Open a box**: double-click one with a `›`. Repository › system › container ›
+  component. The breadcrumb above the map takes you back.
+- **Inspector**: click a box for its kind, source, routes, evidence
+  (`file:line`) and files. Click an arrow for the calls behind it, for example
+  `frontend/src/api/client.ts:81 — backend/app/routes/documents.py`.
+- **Compare**: *Merge-base with main* ("what did this branch add"), *Since
+  last seen*, or *Another ref*. Added boxes are green, changed amber, and a
+  removed one comes back as a red dashed ghost. A box also says how many
+  changes sit inside it. *Hide unchanged boxes* leaves only what the branch
+  touched. The **Changes** tab lists removed boxes and code-only files, the
+  ones that changed without moving a box: read those.
+- **Mark as seen** stores the commit on screen as the baseline for *Since last
+  seen*.
+- **Coverage** tab: how many code files are on the map, what is unassigned, and
+  every gap the pipeline knows about.
+
+Edge colours: grey `code` (imports and calls), periwinkle `http` (a client
+call joined to a route), dashed blue `external`, dotted purple `deploy`.
+
+## Command line
+
+```
+uv --directory blueprint run blueprint snapshot --ref main
+uv --directory blueprint run blueprint diff --base main --head origin/kg --merge-base
+uv --directory blueprint run blueprint freeze --ref main
+uv --directory blueprint run blueprint serve            # :8001
+```
+
+`task blueprint:snapshot -- <ref>` does the same for the default scratch
+directory.
+
+## How the map is made
+
+```
+git ref ─archive→ tree ─┬─ Graphify ────→ file graph (calls 3×, imports 1×)
+                        └─ adapters ───→ deployables, package roots, FastAPI
+                                           routes, client /api calls, externals
+        → units (system › container) → Leiden communities + a cut of the
+          folder tree → components → snapshot JSON ── diff by identity ──→ view
+```
+
+Rules worth knowing when you look at a map:
+
+- A **container** is a deployable (Dockerfile, Fly config, Pages workflow) or a
+  package root. A Dockerfile stage that builds a JavaScript bundle and copies
+  it into a later server stage makes **two** containers, the web app and the
+  API.
+- A **component** is a folder. Folders are scored for cohesion (do the files
+  import each other?), narrow interfaces and agreement with the Leiden
+  communities, then a cut of the folder tree picks the ones that are boxes.
+  Communities never make boxes; when they disagree with the folders, the box
+  gets a badge such as "5 of 16 files form separate clusters".
+- **"deps inside"** on a box is the share of its files' dependencies that stay
+  inside it. A flat layer such as `routes/` scores 0 by construction (the route
+  files import outward and never each other). That is a property of the layer,
+  not a fault.
+- **Externals** are matched by a catalogue of env names, SDK packages and
+  hosts (`src/blueprint/adapters/externals.default.yaml`), plus Graphify's
+  external imports. Add an entry there when something new shows up as unknown.
+- **Tests are left off the map**, and counted in coverage.
+- A **diff** matches boxes by id, then by file overlap with `git` renames, so a
+  moved folder is *renamed* or *moved*, not a delete and an add. Every box on
+  either side gets an entry.
+
+## The declared model: `architecture/manifest.yaml`
+
+Generated by `blueprint freeze`, then edited by hand. Running `freeze` again
+keeps what you edited; it only rewrites the identity of the boxes.
+
+```yaml
+containers:
+  ctr-inkpens-study: {name: Study API}
+components:
+  cmp-inkpens-study-routes: {container: ctr-inkpens-study, folder: study-app/backend/app/routes,
+    name: Routes, pinned: true}
+actors:
+- id: actor-reader
+  name: Reader
+  evidence: [site/src/pages/index.astro]
+  uses: [sys-site]
+```
+
+- `name` renames any system, container or component.
+- `pinned: true` keeps a folder as its own component however small, with its
+  files fixed.
+- An actor is something no adapter can infer: give it evidence (a file that
+  shows it) and the boxes it `uses`. The arrows are marked as declared.
+
+On the map, a box is **declared** only when the manifest changed it by a name
+or a pin; **extracted** is read from code; **auto** is derived.
+
+## What it does not do
+
+- No incremental extraction: every map is a full run (about 3 s here).
+- Refs must exist locally; run `git fetch` for a remote branch.
+- Identity is the folder plus file overlap. Graphify's symbol ids are
+  path-derived and change on rename, so they are never used for identity.
+- Cross-language edges exist only through the HTTP join. An SPA call with no
+  matching route shows up as a coverage gap rather than a guessed arrow.
+- The parameter knobs in `src/blueprint/model/params.py` are tuned to this
+  repository's size.
+
+## Checks
+
+```
+task blueprint:check                                            # type-check
+task blueprint:test                                             # pytest + node:test
+uv --directory blueprint run pytest tests/ -m slow              # maps HEAD twice
+```
+
+The slow test is opt-in: it runs the real pipeline on the checkout twice and
+asserts every box has evidence, most code files are on the map, and both runs
+give the same map.
 
 ## Graphify notes (M0 check, 2026-12-23)
 
