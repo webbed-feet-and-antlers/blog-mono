@@ -1,0 +1,193 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { Edge, Node, Snapshot } from "./types.ts";
+import { toFlow } from "./flow.ts";
+import { layout } from "./layout.ts";
+import { buildView } from "./view.ts";
+
+function node(id: string, kind: Node["kind"], parent: string | null, name = id): Node {
+  return { id, kind, parent, name, source: "auto", files: [], file_count: 0, badges: [], routes_exposed: [], routes_called: [], evidence: [], attrs: {} };
+}
+function edge(src: string, dst: string, kind: Edge["kind"], routes: string[] = []): Edge {
+  return { id: `e-${src}-${dst}-${kind}`, src, dst, kind, type: "call", count: 1, weight: 1, routes, evidence: [] };
+}
+const snapshot: Snapshot = {
+  schema_version: 1, repo: "demo", ref: "main", commit: "c", generated_at: "", tool: {}, params: {}, root: "repo",
+  nodes: [
+    node("repo", "repo", null), node("sys-api", "system", "repo", "API"), node("ctr-api", "container", "sys-api", "api"),
+    node("cmp-a", "component", "ctr-api", "a"), node("cmp-b", "component", "ctr-api", "b"),
+    node("ext-clerk", "external", "repo", "Clerk"), node("ext-fly", "external", "repo", "Fly.io"),
+  ],
+  edges: [
+    edge("cmp-a", "cmp-b", "code"), edge("cmp-b", "ext-clerk", "http", ["GET /api/x", "POST /api/y", "GET /api/z"]),
+    edge("ctr-api", "ext-fly", "deploy"),
+  ],
+  coverage: { code_files: 0, tests: 0, assigned: 0, unparsed: [], units: {} }, unassigned: {}, gaps: [],
+};
+const opts = { selectedId: null, selectedEdge: null, competing: false, overrides: {} };
+
+test("every edge ends on a node that is on screen, the boundary included", () => {
+  const view = buildView(snapshot, "ctr-api");
+  const { nodes, edges } = toFlow(view, layout(view), opts);
+  const ids = new Set(nodes.map((n) => n.id));
+  assert.ok(ids.has("ctr-api"), "the focus is drawn as the boundary");
+  assert.equal(nodes.find((n) => n.id === "ctr-api")?.type, "boundary");
+  for (const e of edges) {
+    assert.ok(ids.has(e.source), `edge ${e.id}: source on screen`);
+    assert.ok(ids.has(e.target), `edge ${e.id}: target on screen`);
+  }
+  const deploy = edges.find((e) => e.source === "ctr-api");
+  assert.equal(deploy?.sourceHandle, "out", "an edge off the boundary uses its own handle");
+});
+
+test("an http edge is labelled with its size, or its one route kept short enough to fit", () => {
+  const view = buildView(snapshot, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  // Three routes: the count is the headline, the routes themselves live in the inspector.
+  assert.equal(edges.find((e) => e.target === "ext-clerk")?.label, "3 routes");
+  assert.equal(edges.find((e) => e.target === "ext-fly")?.label, "deploys to");
+
+  const lone: Snapshot = {
+    ...snapshot,
+    edges: [
+      ...snapshot.edges.filter((e) => e.id !== "e-cmp-b-ext-clerk-http"),
+      edge("cmp-b", "ext-clerk", "http", ["GET /api/x"]),
+      edge("cmp-a", "cmp-b", "http", ["DELETE /api/content/{}"]),
+    ],
+  };
+  const loneView = buildView(lone, "ctr-api");
+  const labels = toFlow(loneView, layout(loneView), opts).edges;
+  assert.equal(labels.find((e) => e.target === "ext-clerk")?.label, "GET /api/x");
+  assert.equal(labels.find((e) => e.id === "cmp-a|cmp-b|http")?.label, "DELETE …/content/{}");
+  assert.equal(labels.find((e) => e.id === "cmp-a|cmp-b|code")?.label, "", "a single plain link needs no label");
+});
+
+test("while comparing, a changed edge takes its change colour", () => {
+  const view = buildView(snapshot, "ctr-api", { nodes: {}, edges: { "e-cmp-b-ext-clerk-http": { id: "e-cmp-b-ext-clerk-http", state: "added" } } } as never, null);
+  const quiet = toFlow(view, layout(view), opts).edges.find((e) => e.target === "ext-clerk");
+  const comparing = toFlow(view, layout(view), { ...opts, competing: true }).edges.find((e) => e.target === "ext-clerk");
+  assert.notEqual(quiet?.style?.stroke, comparing?.style?.stroke);
+});
+
+test("a dragged box keeps where it was put", () => {
+  const view = buildView(snapshot, "ctr-api");
+  const placed = layout(view);
+  const { nodes } = toFlow(view, placed, { ...opts, overrides: { "cmp-a": { x: 900, y: 10 } } });
+  assert.deepEqual(nodes.find((n) => n.id === "cmp-a")?.position, { x: 900, y: 10 });
+  assert.deepEqual(nodes.find((n) => n.id === "cmp-b")?.position, {
+    x: placed.boxes.get("cmp-b")!.x, y: placed.boxes.get("cmp-b")!.y,
+  });
+});
+
+// A long way round: a → c skips b, ten externals wrap into two columns, and c calls back to a.
+const externals = Array.from({ length: 10 }, (_, i) => node(`ext-${i}`, "external", "repo", `Ext ${i}`));
+const wide: Snapshot = {
+  ...snapshot,
+  nodes: [...snapshot.nodes, node("cmp-c", "component", "ctr-api", "c"), ...externals],
+  edges: [
+    ...snapshot.edges,
+    edge("cmp-a", "cmp-c", "code"), edge("cmp-c", "cmp-a", "code"),
+    ...externals.map((ext, i) => edge(i % 2 ? "cmp-c" : "cmp-a", ext.id, "external")),
+  ],
+};
+
+test("no edge is drawn through a box", () => {
+  const view = buildView(wide, "ctr-api");
+  const { nodes, edges } = toFlow(view, layout(view), opts);
+  const rects = nodes
+    .filter((n) => n.type === "box")
+    .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y, w: n.width ?? 0, h: n.height ?? 0 }));
+  assert.ok(edges.length >= 12, "the fixture has plenty of edges");
+
+  for (const e of edges) {
+    const points = (e.data as { points: { x: number; y: number }[] }).points;
+    for (let i = 0; i < points.length - 1; i++) {
+      const from = points[i];
+      const to = points[i + 1];
+      const steps = Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)));
+      for (let s = 0; s <= steps; s++) {
+        const x = from.x + ((to.x - from.x) * s) / steps;
+        const y = from.y + ((to.y - from.y) * s) / steps;
+        for (const r of rects) {
+          const inside = x > r.x + 0.5 && x < r.x + r.w - 0.5 && y > r.y + 0.5 && y < r.y + r.h - 0.5;
+          assert.ok(!inside, `edge ${e.id} passes through ${r.id} at (${x.toFixed(0)}, ${y.toFixed(0)})`);
+        }
+      }
+    }
+  }
+});
+
+test("an edge that comes back goes around and enters from the right", () => {
+  const view = buildView(wide, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  const back = edges.find((e) => e.source === "cmp-c" && e.target === "cmp-a");
+  assert.equal(back?.targetHandle, "in-r");
+  const onward = edges.find((e) => e.source === "cmp-a" && e.target === "cmp-b");
+  assert.equal(onward?.targetHandle, "in");
+});
+
+type Pt = { x: number; y: number };
+const pointsOf = (e: { data?: unknown }) => (e.data as { points: Pt[] }).points;
+const labelOf = (e: { data?: unknown }) => (e.data as { label: Pt }).label;
+
+test("labels that would land on each other are nudged apart", () => {
+  // a and b sit in one column, e1 and e2 in the next; the edges cross, so their
+  // vertical runs share a middle.
+  const crossing: Snapshot = {
+    ...snapshot,
+    nodes: [
+      node("repo", "repo", null), node("sys-api", "system", "repo", "API"), node("ctr-api", "container", "sys-api", "api"),
+      node("cmp-a", "component", "ctr-api", "a"), node("cmp-b", "component", "ctr-api", "b"),
+      node("ext-e1", "external", "repo", "E1"), node("ext-e2", "external", "repo", "E2"),
+    ],
+    edges: [edge("cmp-a", "ext-e2", "external"), edge("cmp-b", "ext-e1", "external")],
+  };
+  const view = buildView(crossing, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  assert.equal(edges.length, 2);
+  const ys = edges.map((e) => labelOf(e).y).sort((p, q) => p - q);
+  assert.ok(ys[1] - ys[0] >= 20, `labels are ${ys[1] - ys[0]}px apart`);
+});
+
+test("the extent covers every box and every lane, so fitting the view shows all of it", () => {
+  const view = buildView(wide, "ctr-api");
+  const placed = layout(view);
+  const { nodes, edges, extent } = toFlow(view, placed, opts);
+  assert.ok(extent, "there is an extent");
+  for (const n of nodes) {
+    const width = (n.style?.width as number | undefined) ?? n.width ?? 0;
+    const height = (n.style?.height as number | undefined) ?? n.height ?? 0;
+    assert.ok(n.position.x >= extent.x && n.position.x + width <= extent.x + extent.width, `${n.id} fits across`);
+    assert.ok(n.position.y >= extent.y && n.position.y + height <= extent.y + extent.height, `${n.id} fits down`);
+  }
+  // The lanes lie outside the boxes, and the extent still holds them.
+  const boxTop = Math.min(...nodes.map((n) => n.position.y));
+  const boxBottom = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 0)));
+  assert.ok(extent.y < boxTop && extent.y + extent.height > boxBottom);
+  for (const e of edges) {
+    for (const p of pointsOf(e)) {
+      assert.ok(p.x >= extent.x && p.x <= extent.x + extent.width && p.y >= extent.y && p.y <= extent.y + extent.height, `${e.id} stays inside`);
+    }
+  }
+});
+
+test("a label sits on the edge's own lane or vertical run, where it collides with no neighbour", () => {
+  const view = buildView(wide, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  // a → c is next door: its label is half-way down the turn between them.
+  const step = edges.find((e) => e.source === "cmp-a" && e.target === "cmp-c")!;
+  const turn = pointsOf(step)[1];
+  assert.equal(labelOf(step).x, turn.x);
+  assert.ok(labelOf(step).y > pointsOf(step)[0].y && labelOf(step).y < pointsOf(step)[pointsOf(step).length - 1].y);
+  // a sits two columns from the externals: its edge there runs in a lane, labelled half-way along it.
+  const laneEdge = edges.find((e) => e.source === "cmp-a" && e.target === "ext-0")!;
+  const run = pointsOf(laneEdge);
+  assert.equal(run.length, 6, "out, up or down the gap, along the lane, down or up the gap, in");
+  assert.equal(labelOf(laneEdge).y, run[2].y);
+  assert.equal(labelOf(laneEdge).x, (run[2].x + run[3].x) / 2);
+  // Edges from one box each get their own lane, so no two labels share a spot.
+  const fromA = edges.filter((e) => e.source === "cmp-a" && e.target.startsWith("ext-"));
+  const spots = new Set(fromA.map((e) => `${Math.round(labelOf(e).y)}`));
+  assert.equal(spots.size, fromA.length);
+});

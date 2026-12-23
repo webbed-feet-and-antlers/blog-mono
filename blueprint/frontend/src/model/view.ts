@@ -1,0 +1,294 @@
+// Which boxes and edges a view of the map shows.
+//
+// A view focuses on one node (the repo, a system or a container) and shows its
+// direct children plus whatever they touch: externals, actors and neighbours.
+// Edges are rolled up to the boxes on screen, so an edge from a component in
+// another system is drawn to that system's box, not to a box that is not there.
+
+import type { ChangeState, Diff, Edge, Evidence, Kind, Node, Snapshot } from "./types.ts";
+
+export interface ChangeCount {
+  added: number;
+  changed: number;
+  removed: number;
+}
+
+export type Role = "own" | "neighbour" | "external" | "actor";
+
+export interface Crumb {
+  id: string;
+  name: string;
+  kind: Kind;
+}
+
+export interface ViewBox {
+  id: string;
+  node: Node;
+  role: Role;
+  /** Has children to drill into. */
+  drill: boolean;
+  /** How many boxes the next level down holds. */
+  children: number;
+  /** The box's own diff state; "unchanged" when not comparing. */
+  state: ChangeState;
+  /** Changes strictly inside the box, null when there are none. */
+  changes: ChangeCount | null;
+}
+
+export interface ViewEdge {
+  id: string;
+  src: string;
+  dst: string;
+  kind: Edge["kind"];
+  count: number;
+  weight: number;
+  routes: string[];
+  routeCount: number;
+  evidence: Evidence[];
+  state: ChangeState;
+}
+
+export interface View {
+  focus: Node;
+  crumbs: Crumb[];
+  boxes: ViewBox[];
+  edges: ViewEdge[];
+  /** Draw the focus as a dashed boundary around its children. */
+  boundary: boolean;
+}
+
+/** Routes kept on a rolled-up edge for display; routeCount has the true total. */
+export const ROUTE_SAMPLE = 6;
+const EVIDENCE_SAMPLE = 3;
+
+interface Group {
+  edges: Edge[];
+  states: ChangeState[];
+  src: string;
+  dst: string;
+  kind: Edge["kind"];
+}
+
+/** The strongest change on a rolled-up edge wins: added over removed over changed. */
+const RANK: Record<ChangeState, number> = { unchanged: 0, changed: 1, renamed: 1, moved: 1, removed: 2, added: 3 };
+
+function byName(a: Node, b: Node): number {
+  return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+function bump(counts: Map<string, ChangeCount>, id: string, state: ChangeState): void {
+  let current = counts.get(id);
+  if (!current) {
+    current = { added: 0, changed: 0, removed: 0 };
+    counts.set(id, current);
+  }
+  if (state === "added") current.added += 1;
+  else if (state === "removed") current.removed += 1;
+  else current.changed += 1;
+}
+
+/**
+ * Changes strictly inside each box: every change counts for each ancestor of
+ * the changed node. `nodes` must hold the changed nodes themselves, including
+ * removed ones, which only exist in the base snapshot.
+ */
+export function rollup(nodes: Map<string, Node>, diff: Diff | null): Map<string, ChangeCount> {
+  const counts = new Map<string, ChangeCount>();
+  if (!diff) return counts;
+  for (const [key, change] of Object.entries(diff.nodes)) {
+    if (change.state === "unchanged") continue;
+    const seen = new Set<string>();
+    let parent = nodes.get(change.id || key)?.parent ?? null;
+    while (parent && !seen.has(parent)) {
+      seen.add(parent);
+      bump(counts, parent, change.state);
+      parent = nodes.get(parent)?.parent ?? null;
+    }
+  }
+  return counts;
+}
+
+/** The head snapshot's nodes plus the ones a diff says were removed. */
+export function nodesFor(snapshot: Snapshot, base: Snapshot | null): Map<string, Node> {
+  const nodes = new Map<string, Node>(snapshot.nodes.map((n) => [n.id, n]));
+  if (base) {
+    for (const n of base.nodes) if (!nodes.has(n.id)) nodes.set(n.id, n);
+  }
+  return nodes;
+}
+
+export function buildView(snapshot: Snapshot, focusId: string, diff: Diff | null = null, base: Snapshot | null = null): View {
+  const byId = nodesFor(snapshot, base);
+  const focus =
+    byId.get(focusId) ?? snapshot.nodes.find((n) => n.kind === "repo") ?? snapshot.nodes[0];
+
+  const kids = new Map<string, Node[]>();
+  for (const n of snapshot.nodes) {
+    if (!n.parent) continue;
+    const list = kids.get(n.parent);
+    if (list) list.push(n);
+    else kids.set(n.parent, [n]);
+  }
+
+  // Everything inside the focus, the focus included.
+  const inside = new Set<string>([focus.id]);
+  const stack = [focus.id];
+  while (stack.length) {
+    const id = stack.pop() as string;
+    for (const kid of kids.get(id) ?? []) {
+      if (inside.has(kid.id)) continue;
+      inside.add(kid.id);
+      stack.push(kid.id);
+    }
+  }
+
+  // A removed child of the focus comes back as a ghost, taken from the base snapshot.
+  const ghosts = new Set<string>();
+  if (base && diff) {
+    for (const n of base.nodes) {
+      if (n.parent === focus.id && diff.nodes[n.id]?.state === "removed") ghosts.add(n.id);
+    }
+  }
+  const touched = (id: string): boolean => inside.has(id) || ghosts.has(id);
+
+  // A node inside the focus stands for its top-level part of the focus.
+  function owner(id: string): string | null {
+    if (!touched(id)) return null;
+    let cur: Node | undefined = byId.get(id);
+    const seen = new Set<string>();
+    while (cur && cur.parent !== focus.id && cur.id !== focus.id && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = cur.parent ? byId.get(cur.parent) : undefined;
+    }
+    return cur ? cur.id : null;
+  }
+
+  // A node outside the focus stands for its system, or for its container when
+  // that container is a sibling of the focus.
+  function outside(id: string): string | null {
+    let cur: Node | undefined = byId.get(id);
+    if (!cur) return null;
+    if (cur.kind === "external" || cur.kind === "actor") return cur.id;
+    const seen = new Set<string>();
+    while (cur && cur.parent !== focus.parent && cur.parent !== snapshot.root && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      cur = cur.parent ? byId.get(cur.parent) : undefined;
+    }
+    return cur ? cur.id : null;
+  }
+
+  const groups = new Map<string, Group>();
+  const add = (e: Edge, state: ChangeState) => {
+    if (!touched(e.src) && !touched(e.dst)) return;
+    const src = touched(e.src) ? owner(e.src) : outside(e.src);
+    const dst = touched(e.dst) ? owner(e.dst) : outside(e.dst);
+    if (!src || !dst || src === dst) return;
+    const key = `${src}|${dst}|${e.kind}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = { edges: [], states: [], src, dst, kind: e.kind };
+      groups.set(key, group);
+    }
+    group.edges.push(e);
+    group.states.push(state);
+  };
+  for (const e of snapshot.edges) add(e, stateOfEdge(e));
+  // A ghost keeps the edges it used to have.
+  if (base) {
+    for (const e of base.edges) if (ghosts.has(e.src) || ghosts.has(e.dst)) add(e, "removed");
+  }
+
+  const changes = rollup(byId, diff);
+  const stateOf = (id: string): ChangeState => diff?.nodes[id]?.state ?? "unchanged";
+
+  function box(node: Node, role: Role): ViewBox {
+    return {
+      id: node.id,
+      node,
+      role,
+      drill: (kids.get(node.id)?.length ?? 0) > 0 && role !== "external" && role !== "actor",
+      children: kids.get(node.id)?.length ?? 0,
+      state: stateOf(node.id),
+      changes: changes.get(node.id) ?? null,
+    };
+  }
+
+  const ghostsAsNodes = [...ghosts].map((id) => byId.get(id)).filter((n): n is Node => Boolean(n));
+  const children = kids.get(focus.id) ?? [];
+  const isSide = (n: Node): boolean => n.kind === "external" || n.kind === "actor";
+  const own = [...children.filter((n) => !isSide(n)), ...ghostsAsNodes].sort(byName);
+  const shown = new Set(own.map((n) => n.id));
+  const rest = new Map<string, Node>();
+  for (const group of groups.values()) {
+    for (const id of [group.src, group.dst]) {
+      const node = byId.get(id);
+      if (!node || shown.has(id) || id === focus.id) continue;
+      rest.set(id, node);
+    }
+  }
+  // Externals and actors belong at the side, and the context view lists all of them.
+  for (const n of children) if (isSide(n)) rest.set(n.id, n);
+
+  const roleOf = (n: Node): Role =>
+    n.kind === "external" ? "external" : n.kind === "actor" ? "actor" : "neighbour";
+  const others = [...rest.values()].sort(byName);
+  const boxes: ViewBox[] = [
+    ...own.map((n) => box(n, "own")),
+    ...others.map((n) => box(n, roleOf(n))),
+  ];
+
+  const edges: ViewEdge[] = [...groups.values()]
+    .map((group) => {
+      const routes = new Set<string>();
+      const evidence: Evidence[] = [];
+      let count = 0;
+      let weight = 0;
+      let state: ChangeState = "unchanged";
+      for (const [i, e] of group.edges.entries()) {
+        count += e.count;
+        weight += e.weight;
+        for (const r of e.routes) routes.add(r);
+        for (const ev of e.evidence) if (evidence.length < EVIDENCE_SAMPLE && !evidence.includes(ev)) evidence.push(ev);
+        if (RANK[group.states[i]] > RANK[state]) state = group.states[i];
+      }
+      return {
+        id: `${group.src}|${group.dst}|${group.kind}`,
+        src: group.src,
+        dst: group.dst,
+        kind: group.kind,
+        count,
+        weight,
+        routes: [...routes].slice(0, ROUTE_SAMPLE),
+        routeCount: routes.size,
+        evidence,
+        state,
+      };
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+  function stateOfEdge(e: Edge): ChangeState {
+    return diff?.edges?.[e.id]?.state ?? "unchanged";
+  }
+
+  const crumbs: Crumb[] = [];
+  const seen = new Set<string>();
+  for (let cur: Node | undefined = focus; cur && !seen.has(cur.id); cur = cur.parent ? byId.get(cur.parent) : undefined) {
+    seen.add(cur.id);
+    crumbs.unshift({ id: cur.id, name: cur.name, kind: cur.kind });
+  }
+
+  return { focus, crumbs, boxes, edges, boundary: focus.kind !== "repo" };
+}
+
+/** Compare mode with "hide unchanged": only what changed, and what it still connects to. */
+export function hideUnchanged(view: View): View {
+  const hidden = new Set<string>();
+  for (const b of view.boxes) {
+    if (b.role === "own" && b.state === "unchanged" && !b.changes) hidden.add(b.id);
+  }
+  const shown = (id: string) => !hidden.has(id);
+  const edges = view.edges.filter((e) => shown(e.src) && shown(e.dst));
+  const connected = new Set(edges.flatMap((e) => [e.src, e.dst]));
+  const boxes = view.boxes.filter((b) => shown(b.id) && (b.role === "own" || connected.has(b.id)));
+  return { ...view, boxes, edges };
+}
