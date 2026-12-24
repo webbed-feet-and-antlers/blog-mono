@@ -15,7 +15,7 @@ from .. import __version__
 from ..adapters.base import Fact
 from ..extract import Extraction
 from ..paths import is_test
-from ..snapshot import Badge, Coverage, Edge, Evidence, Node, Snapshot, UnitCoverage
+from ..snapshot import Badge, CodeGraph, Coverage, Edge, Evidence, Node, Snapshot, UnitCoverage
 from .cut import Component, choose_components
 from .manifest import MANIFEST_PATH, Manifest, component_id, humanize, slug
 from .params import Params
@@ -149,6 +149,8 @@ def build_snapshot(
             unit = next((u for u in units if package and any(_under(r, package) or _under(package, r) for r in u.code_roots)), None)
         return unit.id if unit else None
 
+    code = _held_by(extraction.file_graph.code, owner_of)
+
     externals: dict[str, list[Evidence]] = defaultdict(list)
     external_names: dict[str, str] = {}
     for fact in facts:
@@ -260,4 +262,15 @@ def build_snapshot(
         ),
         unassigned={d: sorted(files) for d, files in sorted(by_dir.items())},
         gaps=[{"adapter": g.adapter, "reason": g.reason, "files": list(g.files)} for g in extraction.gaps],
+        code=code,
+    )
+
+
+def _held_by(code: CodeGraph | None, owner_of) -> CodeGraph | None:
+    """The code graph with every file stamped by the box that holds it, so a box
+    can be opened to its files. The extraction's own copy is left as it is."""
+    if code is None:
+        return None
+    return code.model_copy(
+        update={"files": [file.model_copy(update={"owner": owner_of(file.path)}) for file in code.files]}
     )

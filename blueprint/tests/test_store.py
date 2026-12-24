@@ -19,3 +19,11 @@ def test_a_saved_snapshot_round_trips_and_is_listed(tmp_path):
 def test_loading_a_commit_that_was_never_snapshotted_says_so(tmp_path):
     with pytest.raises(SnapshotNotFound, match="no snapshot for commit"):
         SnapshotStore(tmp_path).load("f" * 40)
+
+
+def test_anything_that_is_not_a_commit_id_names_no_file(tmp_path):
+    # The commit comes off a URL: it must not be able to name a file outside the store.
+    for commit in ("../../etc/passwd", "main", "", "f" * 39, f"{'f' * 40}/../x"):
+        with pytest.raises(SnapshotNotFound, match="not a commit id"):
+            SnapshotStore(tmp_path).load(commit)
+    assert SnapshotStore(tmp_path).path("f" * 40).parent == tmp_path / "snapshots"

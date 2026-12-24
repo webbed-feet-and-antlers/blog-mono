@@ -65,6 +65,54 @@ class Coverage(BaseModel):
     units: dict[str, UnitCoverage] = Field(default_factory=dict)
 
 
+class CodeFile(BaseModel):
+    path: str
+    # The box that holds the file: its component, else its container; none when it is in no box.
+    owner: str | None = None
+    lines: int = 0
+    doc: str = ""  # the module docstring, summarised
+    packages: list[str] = Field(default_factory=list)  # the packages outside the tree it imports
+
+
+class CodeSymbol(BaseModel):
+    # "<file path>#<name>", the name running through what it is declared in: "Engine.decide".
+    id: str
+    file: str
+    name: str
+    kind: str  # class | method | function
+    line: int
+    # The symbol it is declared inside: a class for a method, the outer function for an inner one.
+    owner: str | None = None
+    doc: str = ""  # the docstring, summarised
+
+
+class CodeLink(BaseModel):
+    src: str  # a symbol id, or a file path when the call is made at the top level of a module
+    dst: str  # a symbol id or a file path; when `external`, the name of what is called
+    relation: str  # calls | indirect_call | inherits | extends | uses
+    lines: list[int] = Field(default_factory=list)  # where it happens, in the file of `src`
+    context: str = ""  # an indirect call says how the function is handed over: argument, return, ...
+    confidence: float = 1.0  # 1.0 when read from the code, lower when inferred
+    external: bool = False
+
+
+class CodeFileLink(BaseModel):
+    src: str
+    dst: str
+    calls: int = 0
+    imports: int = 0
+
+
+class CodeGraph(BaseModel):
+    """What the files hold, for the two levels under a component: a box opens to
+    its files, a file to its functions and classes, and the calls between them."""
+
+    files: list[CodeFile] = Field(default_factory=list)
+    symbols: list[CodeSymbol] = Field(default_factory=list)
+    links: list[CodeLink] = Field(default_factory=list)
+    file_links: list[CodeFileLink] = Field(default_factory=list)
+
+
 class Snapshot(BaseModel):
     schema_version: int = 1
     repo: str
@@ -81,3 +129,4 @@ class Snapshot(BaseModel):
     coverage: Coverage
     unassigned: dict[str, list[str]] = Field(default_factory=dict)
     gaps: list[dict] = Field(default_factory=list)
+    code: CodeGraph | None = None

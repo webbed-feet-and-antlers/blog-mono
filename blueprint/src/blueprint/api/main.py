@@ -6,7 +6,7 @@ import asyncio
 from collections import Counter
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -16,6 +16,7 @@ from ..config import Config
 from ..git import GitError, GitRepo, RefNotFound
 from ..model.manifest import MANIFEST_PATH
 from ..pipeline import diff_refs, fresh_snapshot, take_snapshot
+from ..read import declared_at
 from ..snapshot import Snapshot
 from ..sources.graphify import GraphifyError
 from ..sources.types import FileGraphSource
@@ -33,6 +34,8 @@ class StateIn(BaseModel):
 
 # src/blueprint/api/main.py → <project>/frontend/dist, where `npm run build` puts the SPA.
 FRONTEND_DIST = Path(__file__).resolve().parents[3] / "frontend" / "dist"
+# Lines of a file served at once: as much as the inspector shows before it asks for more.
+SOURCE_LINES = 200
 
 
 def summary(snapshot: Snapshot) -> dict:
@@ -117,6 +120,48 @@ def create_app(
     @app.get("/api/state")
     async def get_state() -> dict:
         return {"last_seen": state.all()}
+
+    def code_file(commit: str, path: str) -> Snapshot:
+        """The map of `commit`, having checked that `path` is one of its code files.
+
+        That is what keeps the two reads below to the map: nothing outside its
+        files can be asked for, and the content comes from the commit, never
+        from the working copy.
+        """
+        snapshot = store.load(commit)
+        if not snapshot.code or path not in {file.path for file in snapshot.code.files}:
+            raise HTTPException(status_code=404, detail=f"{path!r} is not a code file of this map")
+        return snapshot
+
+    @app.get("/api/snapshots/{commit}/source")
+    async def file_source(
+        commit: str, path: str, start: int = Query(1, ge=1), end: int | None = Query(None, ge=1)
+    ) -> dict:
+        """Lines of a file of the commit, numbered from 1, at most SOURCE_LINES at a time."""
+        if end is not None and end < start:
+            raise HTTPException(status_code=422, detail="`end` comes before `start`")
+        snapshot = await asyncio.to_thread(code_file, commit, path)
+        text = await asyncio.to_thread(repo.show, snapshot.commit, path)
+        lines = text.splitlines()
+        first = min(start, max(len(lines), 1))
+        last = min(end if end is not None else len(lines), len(lines), first + SOURCE_LINES - 1)
+        return {
+            "path": path, "commit": snapshot.commit, "from": first, "to": last, "total": len(lines),
+            "lines": lines[first - 1 : last],
+        }
+
+    @app.get("/api/snapshots/{commit}/symbol")
+    async def symbol(commit: str, path: str, line: int = Query(1, ge=1)) -> dict:
+        """The function or class that starts on a line: its whole docstring, and where it ends."""
+        snapshot = await asyncio.to_thread(code_file, commit, path)
+        text = await asyncio.to_thread(repo.show, snapshot.commit, path)
+        found = declared_at(path, text, line)
+        if found is None:
+            raise HTTPException(status_code=404, detail=f"no function or class starts at {path}:{line}")
+        following = [s.line for s in snapshot.code.symbols if s.file == path and s.line > line] if snapshot.code else []
+        # Where the language does not say, it ends where the next declaration begins.
+        end = found.end_line if found.end_line is not None else (min(following) - 1 if following else len(text.splitlines()))
+        return {"path": path, "line": line, "kind": found.kind, "doc": found.doc, "end_line": max(end, line)}
 
     @app.put("/api/state")
     async def put_state(body: StateIn) -> dict:

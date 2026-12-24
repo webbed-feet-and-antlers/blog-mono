@@ -6,6 +6,7 @@ import { TopBar, type BaseChoice } from "./components/TopBar.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { ComparePanel, CoveragePanel } from "./components/Panels.tsx";
 import type { Position } from "./model/flow.ts";
+import { codeView, opensTo } from "./model/code.ts";
 import { layout } from "./model/layout.ts";
 import type { Diff, Snapshot, SnapshotSummary } from "./model/types.ts";
 import { buildView, foldServices, hideUnchanged } from "./model/view.ts";
@@ -159,14 +160,17 @@ export default function App() {
     }
   };
 
+  // Under a component the view is its files, under a file what it declares;
+  // everywhere else it is the map's own view of the level.
   const fullView = useMemo(
-    () => (snapshot ? buildView(snapshot, focusId, diff, baseSnapshot) : null),
+    () => (snapshot ? (codeView(snapshot, focusId) ?? buildView(snapshot, focusId, diff, baseSnapshot)) : null),
     [snapshot, focusId, diff, baseSnapshot],
   );
   const view = useMemo(() => {
     if (!fullView) return null;
     const shown = foldOn ? foldServices(fullView) : fullView;
-    return diff && hideUnchangedOn ? hideUnchanged(shown) : shown;
+    // A comparison does not reach the levels under a component: nothing there is marked as changed.
+    return diff && hideUnchangedOn && !fullView.code ? hideUnchanged(shown) : shown;
   }, [fullView, diff, hideUnchangedOn, foldOn]);
   const placed = useMemo(() => (view ? layout(view) : null), [view]);
   const box = view?.boxes.find((b) => b.id === selectedId) ?? null;
@@ -205,6 +209,19 @@ export default function App() {
     setSelectedEdge(null);
     setPanel("closed");
   }, []);
+  // From the inspector: open a level and, when a symbol is named, pick it there.
+  // A file with nothing declared in it opens where it is held instead.
+  const open = useCallback(
+    (id: string, select?: string) => {
+      const file = snapshot?.code?.files.find((f) => f.path === id);
+      const target = file && !opensTo(snapshot as Snapshot, id) ? (file.owner ?? id) : id;
+      setFocusId(target);
+      setSelectedEdge(null);
+      setSelectedId(select ?? null);
+      setPanel(select ? "box" : "closed");
+    },
+    [snapshot],
+  );
   // Folding is a new picture: whatever was selected may no longer be on it.
   const toggleFold = useCallback(() => {
     setFoldOn((on) => !on);
@@ -213,6 +230,15 @@ export default function App() {
   const move = useCallback((id: string, position: Position) => {
     setOverrides((previous) => ({ ...previous, [id]: position }));
   }, []);
+
+  // The line above the map says how to go deeper from where it is.
+  const levelHint =
+    view?.code === "symbols"
+      ? "Arrows follow calls written as a plain name or self.x(); calls through a variable are not shown yet"
+      : view?.code === "files"
+        ? "Double-click a file to see its functions"
+        : "Double-click a box with › to open it";
+  const hint = view?.code && comparing ? `${levelHint} · comparing does not reach this level yet` : levelHint;
 
   return (
     <div className="app">
@@ -262,7 +288,7 @@ export default function App() {
                   </button>
                 </span>
               ))}
-              <span className="crumb-hint">Double-click a box with › to open it</span>
+              <span className="crumb-hint">{hint}</span>
             </nav>
           )}
           <div className="canvas-wrap">
@@ -317,7 +343,16 @@ export default function App() {
               </button>
             </div>
             <div className="panel" role="tabpanel">
-              {panel === "box" && <Inspector box={box} edge={edge} onUnfold={foldOn ? toggleFold : undefined} />}
+              {panel === "box" && (
+                <Inspector
+                  box={box}
+                  edge={edge}
+                  code={snapshot?.code}
+                  onOpen={open}
+                  where={repo && snapshot ? { commit: snapshot.commit, root: repo.root } : null}
+                  onUnfold={foldOn ? toggleFold : undefined}
+                />
+              )}
               {panel === "changes" &&
                 (diff ? (
                   <ComparePanel diff={diff} baseSnapshot={baseSnapshot} hideUnchanged={hideUnchangedOn} onHideUnchanged={setHideUnchangedOn} />

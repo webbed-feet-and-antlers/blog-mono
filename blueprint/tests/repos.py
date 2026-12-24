@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from blueprint.snapshot import CodeGraph
 from blueprint.sources.types import FileGraph
 REPO = {
     "svc/Dockerfile": "FROM python:3.13-slim\nWORKDIR /app\nCOPY src ./src\n",
@@ -28,6 +29,18 @@ class EmptySource:
 
     def file_graph(self, tree: Path) -> FileGraph:
         return FileGraph()
+
+
+class SourceWithCode:
+    """Stands in for Graphify having read the files down to what they declare."""
+
+    name, version = "stub", "0"
+
+    def __init__(self, code: CodeGraph) -> None:
+        self.code = code
+
+    def file_graph(self, tree: Path) -> FileGraph:
+        return FileGraph(code=self.code)
 
 
 def file_graph(files: list[str], edges: list[tuple[str, str, float]]) -> FileGraph:

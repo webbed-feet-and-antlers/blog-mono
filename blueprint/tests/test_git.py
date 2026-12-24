@@ -2,7 +2,7 @@
 
 import pytest
 
-from blueprint.git import GitRepo, RefNotFound
+from blueprint.git import GitError, GitRepo, RefNotFound
 
 
 def test_rev_parse_rejects_a_ref_that_does_not_exist(make_repo):
@@ -10,6 +10,17 @@ def test_rev_parse_rejects_a_ref_that_does_not_exist(make_repo):
 
     with pytest.raises(RefNotFound, match="no-such-branch"):
         GitRepo(root).rev_parse("no-such-branch")
+
+
+def test_show_reads_one_file_as_committed_not_as_edited(make_repo):
+    root, shas = make_repo([{"src/a.py": "one\ntwo\n"}])
+    (root / "src" / "a.py").write_text("edited\n")
+
+    assert GitRepo(root).show(shas[0], "src/a.py") == "one\ntwo\n"
+    with pytest.raises(GitError, match="not a commit id"):
+        GitRepo(root).show("HEAD", "src/a.py")
+    with pytest.raises(GitError, match="failed"):
+        GitRepo(root).show(shas[0], "src/missing.py")
 
 
 def test_archive_holds_the_committed_tree_not_the_working_copy(make_repo):

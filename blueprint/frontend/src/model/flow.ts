@@ -70,6 +70,7 @@ export function shortRoute(route: string): string {
 
 /** How much an edge stands for. Several routes are counted; every route is in the inspector. */
 export function edgeLabel(e: ViewEdge): string {
+  if (e.note) return e.note;
   if (e.routes.length > 0) return e.routeCount > 1 ? `${e.routeCount} routes` : shortRoute(e.routes[0]);
   if (e.dst === FOLD_ID) return `${e.count} service${e.count === 1 ? "" : "s"}`;
   if (e.kind === "deploy") return "deploys to";
