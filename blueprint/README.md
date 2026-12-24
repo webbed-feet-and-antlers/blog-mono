@@ -37,7 +37,35 @@ The first run installs nothing else; the map appears at the context level.
   who uses each; **Services** in the legend, or the button in that list, gives
   each its own box again. What is *deployed to* always has its own box.
 - **Open a box**: double-click one with a `›`. Repository › system › container ›
-  component. The breadcrumb above the map takes you back.
+  component › file › functions and classes. The breadcrumb above the map takes
+  you back.
+- **A component opens to its files.** Each file is a box, named by where it is
+  in the component, saying how many classes and functions it declares. The
+  arrows between files are their imports and calls (`imports ×7`,
+  `imports ×29 · calls ×12`). The components those files reach into sit at the
+  side, and the packages they import are folded like services. The view is the
+  densest of the levels: it often opens at 80% with a minimap, where arrows
+  have no labels until you zoom or pick a file.
+- **A file opens to what it declares**, in the order it declares it, under
+  `method · L75 · in RecommendationEngine` lines. An arrow between two of them
+  says the line the call is made on (`L144`, `as argument · L150 +1`). A
+  function of another file is one box for that file, which opens the same way;
+  a package is a box with its name. What only takes from this file sits on the
+  right with what is called; what calls in stays on the left.
+- **At a function** the inspector shows its whole docstring, the line it ends
+  on, its code from the line it starts on (a screen at a time, then to the end
+  of the function or the whole file), what it calls and what calls it, each
+  line opening what it names. **Open in VS Code** sends the editor to the line;
+  **Copy** gives the `path:line` for any other editor. At a file: what it
+  declares, imports and is imported by, its packages and its first lines.
+- **Which calls are arrows**: the ones written as a plain name (`build_context(ctx)`)
+  or on `self` (`self._pick_alternatives(...)`). A call through a variable or
+  an instance (`strategy.evaluate(ctx)`, `engine.decide(ctx)`) is not read from
+  the code, so it has no arrow; the line above the map says so at that level.
+  Imports between files are complete.
+- **Comparing does not reach these two levels.** With a comparison on, the
+  files and the functions are shown as they are, and nothing is marked or
+  hidden.
 - **Inspector**: click a box for its kind, source, routes, evidence
   (`file:line`) and files. Click an arrow for the calls behind it, for example
   `frontend/src/api/client.ts:81 — backend/app/routes/documents.py`. The
@@ -72,10 +100,19 @@ uv --directory blueprint run blueprint serve            # :8001
 `task blueprint:snapshot -- <ref>` does the same for the default scratch
 directory.
 
+Two more routes of the local API read a file of the commit on screen, and
+nothing else: the path has to be a code file of that map.
+
+```
+GET /api/snapshots/<commit>/source?path=<file>&start=1&end=200   # lines, at most 200 at a time
+GET /api/snapshots/<commit>/symbol?path=<file>&line=75           # the docstring, and where it ends
+```
+
 ## How the map is made
 
 ```
-git ref ─archive→ tree ─┬─ Graphify ────→ file graph (calls 3×, imports 1×)
+git ref ─archive→ tree ─┬─ Graphify ────→ symbol graph ─┬→ file graph (calls 3×, imports 1×)
+                        │                                └→ code graph (files, functions, calls)
                         └─ adapters ───→ deployables, package roots, FastAPI
                                            routes, client /api calls, externals
         → units (system › container) → Leiden communities + a cut of the
@@ -100,7 +137,13 @@ Rules worth knowing when you look at a map:
 - **Externals** are matched by a catalogue of env names, SDK packages and
   hosts (`src/blueprint/adapters/externals.default.yaml`), plus Graphify's
   external imports. Add an entry there when something new shows up as unknown.
-- **Tests are left off the map**, and counted in coverage.
+- **Tests are left off the map**, and counted in coverage. They are left out
+  of the code graph too.
+- **The code graph is a second read of what Graphify found.** Each function
+  and class keeps its line, the class or function it is declared in, and the
+  docstring as Graphify summarised it (about 80 characters; the whole one is
+  read from the file when it is asked for). Links keep every line they were
+  seen on. A stored map grows from about 100 KB to about 1 MB with it.
 - A **diff** matches boxes by id, then by file overlap with `git` renames, so a
   moved folder is *renamed* or *moved*, not a delete and an add. Every box on
   either side gets an entry.
@@ -143,6 +186,13 @@ or a pin; **extracted** is read from code; **auto** is derived.
 ## What it does not do
 
 - No incremental extraction: every map is a full run (about 3 s here).
+- No call through a variable or an instance. Graphify, which reads the code
+  without running it or typing it, follows `f(x)` and `self.m(x)` and nothing
+  else, so `strategy.evaluate(ctx)` has no arrow. A type-aware resolver would:
+  Jedi, tried on the study backend, followed both of the calls above and took
+  8 s for 56 files (13 s cold), where the whole repository maps in 3 s. That
+  was too slow to do on every map, so it is not done; the way to have it is to
+  resolve one file when it is opened.
 - Refs must exist locally; run `git fetch` for a remote branch.
 - Identity is the folder plus file overlap. Graphify's symbol ids are
   path-derived and change on rename, so they are never used for identity.
@@ -196,3 +246,23 @@ a provider key is in the environment. What the run on this repository showed
 - Its cache lives under the `--out` directory (`graphify-out/cache/`), so it
   stays inside `.blueprint/`. It honours `.gitignore` but still parses
   `.agents/` skill templates, which must be excluded.
+
+What the symbol level looks like, which the code graph is read by
+(`symbol_graph()`, beside `collapse()`):
+
+- A function or class is a code node with `_callable`; a class also has
+  `_callable_class`, and so does a TypeScript interface, so an interface is
+  shown as a class. A method is written `.decide()` and a function `decide()`;
+  a `method` edge joins a method to its class, and `contains` joins a function
+  to the function it is declared in.
+- The node that stands for a file sits at `L1` and has no `_callable`. Its
+  label is its basename, or a path, or its whole path, so it is found by its
+  line, never by its name.
+- A `calls` edge has the line of the call in `source_location` and any other
+  lines in `also_seen`. A call made at the top level of a module starts at the
+  file's own node. A target outside the tree is a node marked `external`, one
+  whose id starts with `ref_`, or one with no `source_file`.
+- A `rationale` node holds the first 80 characters of a docstring and points at
+  what it describes with `rationale_for`.
+- Only a call on a plain name or on `self` is followed: in
+  `recommend/engine.py`, `decide()` makes 25 calls and has one arrow.
