@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from .snapshot import Snapshot
+
+_SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
 class SnapshotNotFound(LookupError):
@@ -17,6 +20,9 @@ class SnapshotStore:
         self.dir = scratch / "snapshots"
 
     def path(self, commit: str) -> Path:
+        # The commit may come off a URL: only a commit id may name a file, so nothing can point out of the store.
+        if not _SHA.fullmatch(commit):
+            raise SnapshotNotFound(f"not a commit id: {commit!r}")
         return self.dir / f"{commit}.json"
 
     def save(self, snapshot: Snapshot) -> Snapshot:
