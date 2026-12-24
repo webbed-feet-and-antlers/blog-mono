@@ -21,6 +21,12 @@ export interface Crumb {
   kind: Kind;
 }
 
+export interface FoldedService {
+  box: ViewBox;
+  /** The names of the boxes that use it, in the order its arrows come. */
+  usedBy: string[];
+}
+
 export interface ViewBox {
   id: string;
   node: Node;
@@ -33,6 +39,8 @@ export interface ViewBox {
   state: ChangeState;
   /** Changes strictly inside the box, null when there are none. */
   changes: ChangeCount | null;
+  /** The services this box stands for, when it is the fold. */
+  folds?: FoldedService[];
 }
 
 export interface ViewEdge {
@@ -289,6 +297,123 @@ export function hideUnchanged(view: View): View {
   const shown = (id: string) => !hidden.has(id);
   const edges = view.edges.filter((e) => shown(e.src) && shown(e.dst));
   const connected = new Set(edges.flatMap((e) => [e.src, e.dst]));
-  const boxes = view.boxes.filter((b) => shown(b.id) && (b.role === "own" || connected.has(b.id)));
+  // A box with a change in it stays even when everything it was joined to is
+  // hidden: that a service arrived is news, whoever now uses it.
+  const changed = (b: ViewBox) => b.state !== "unchanged" || b.changes !== null;
+  const boxes = view.boxes.filter((b) => shown(b.id) && (b.role === "own" || connected.has(b.id) || changed(b)));
   return { ...view, boxes, edges };
+}
+
+/** The one box that stands for a view's services while they are folded. */
+export const FOLD_ID = "fold:services";
+
+/** Many arrows into one: services and references are counted, routes and evidence are sampled, the strongest change wins. */
+function merged(list: ViewEdge[]): ViewEdge {
+  const routes = new Set<string>();
+  const evidence: Evidence[] = [];
+  const services = new Set<string>();
+  let weight = 0;
+  let routeCount = 0;
+  let state: ChangeState = "unchanged";
+  for (const e of list) {
+    services.add(e.dst);
+    weight += e.weight;
+    routeCount += e.routeCount;
+    for (const r of e.routes) routes.add(r);
+    for (const ev of e.evidence) if (evidence.length < EVIDENCE_SAMPLE && !evidence.includes(ev)) evidence.push(ev);
+    if (RANK[e.state] > RANK[state]) state = e.state;
+  }
+  const first = list[0];
+  return {
+    id: `${first.src}|${FOLD_ID}|${first.kind}`,
+    src: first.src,
+    dst: FOLD_ID,
+    kind: first.kind,
+    // How many services the arrow stands for: "two services" can be read, "nine references" cannot.
+    count: services.size,
+    weight,
+    routes: [...routes].slice(0, ROUTE_SAMPLE),
+    routeCount,
+    evidence,
+    state,
+  };
+}
+
+/**
+ * The services a view uses, folded into one box with one arrow from each box
+ * that uses them. Fifteen service boxes and thirty "uses" arrows were most of
+ * the overview and most of the Site view, and the least of what either had to
+ * say. What is deployed to is not folded: where a thing runs is a fact of its
+ * own. With fewer than two services to fold, the view is returned as it is.
+ */
+export function foldServices(view: View): View {
+  const deployed = new Set(view.edges.filter((e) => e.kind === "deploy").map((e) => e.dst));
+  const uses = new Map<string, ViewEdge[]>();
+  for (const e of view.edges) {
+    if ((e.kind === "external" || e.kind === "http") && !deployed.has(e.dst)) {
+      uses.set(e.dst, [...(uses.get(e.dst) ?? []), e]);
+    }
+  }
+  const services = view.boxes.filter((b) => b.role === "external" && uses.has(b.id));
+  if (services.length < 2) return view;
+
+  const nameOf = new Map(view.boxes.map((b) => [b.id, b.node.name]));
+  nameOf.set(view.focus.id, view.focus.name);
+  const folds: FoldedService[] = services
+    .map((box) => ({ box, usedBy: [...new Set((uses.get(box.id) ?? []).map((e) => nameOf.get(e.src) ?? e.src))] }))
+    .sort((a, b) => b.usedBy.length - a.usedBy.length || a.box.node.name.localeCompare(b.box.node.name));
+
+  const inside: ChangeCount = { added: 0, changed: 0, removed: 0 };
+  let changed = false;
+  let state: ChangeState = "unchanged";
+  for (const { box } of folds) {
+    if (box.state === "unchanged") continue;
+    changed = true;
+    bump(new Map([[FOLD_ID, inside]]), FOLD_ID, box.state);
+    if (RANK[box.state] > RANK[state]) state = box.state;
+  }
+
+  const bySource = new Map<string, ViewEdge[]>();
+  for (const box of services) {
+    for (const e of uses.get(box.id) ?? []) {
+      const key = `${e.src}|${e.kind}`;
+      bySource.set(key, [...(bySource.get(key) ?? []), e]);
+    }
+  }
+
+  const fold: ViewBox = {
+    id: FOLD_ID,
+    node: {
+      id: FOLD_ID,
+      kind: "external",
+      parent: null,
+      name: `${services.length} services`,
+      source: "auto",
+      files: [],
+      file_count: 0,
+      badges: [],
+      routes_exposed: [],
+      routes_called: [],
+      evidence: [],
+      attrs: {},
+    },
+    role: "external",
+    drill: false,
+    children: services.length,
+    state,
+    changes: changed ? inside : null,
+    folds,
+  };
+  const folded = new Set(services.map((b) => b.id));
+  const edges = [...view.edges.filter((e) => !folded.has(e.dst)), ...[...bySource.values()].map(merged)].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  );
+  return { ...view, boxes: [...view.boxes.filter((b) => !folded.has(b.id)), fold], edges };
+}
+
+/** What a fold says under its name: the services most used, and how many more there are. */
+export function serviceLine(folds: FoldedService[], shown = 3): string {
+  const head = folds.slice(0, shown).map((f) => f.box.node.name);
+  const rest = folds.length - head.length;
+  return rest > 0 ? `${head.join(", ")} +${rest}` : head.join(", ");
 }

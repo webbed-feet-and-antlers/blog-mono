@@ -1,8 +1,9 @@
-import { Background, Panel, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
-import { useEffect, useMemo, useRef } from "react";
+import { Background, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow } from "@xyflow/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Layout } from "../model/layout.ts";
 import { EDGE_STYLE, STATE_COLOR, toFlow, type Position } from "../model/flow.ts";
+import { keepCentre, startViewport, type Canvas } from "../model/framing.ts";
+import type { Layout } from "../model/layout.ts";
 import type { View } from "../model/view.ts";
 import { BoxNode, BoundaryNode, type BoxFlowNode } from "./nodes.tsx";
 import { MapEdge } from "./MapEdge.tsx";
@@ -14,6 +15,8 @@ export interface CanvasProps {
   selectedId: string | null;
   selectedEdge: string | null;
   overrides: Record<string, Position>;
+  /** Whether the view's services can be folded, whether they are, and how to switch. */
+  fold: { available: boolean; on: boolean; onToggle: () => void };
   onSelect: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
   onDrill: (id: string) => void;
@@ -26,7 +29,7 @@ const edgeTypes = { map: MapEdge };
 
 function Canvas(props: CanvasProps) {
   const { view, placed } = props;
-  const { fitBounds } = useReactFlow();
+  const { setViewport, getViewport } = useReactFlow();
   const flow = useMemo(
     () =>
       toFlow(view, placed, {
@@ -38,12 +41,28 @@ function Canvas(props: CanvasProps) {
     [view, placed, props.selectedId, props.selectedEdge, props.competing, props.overrides],
   );
 
-  // Frame what is drawn, lanes included, by telling React Flow the extent: left
-  // to measure boxes it would cut the lanes off.
+  // Frame what is drawn, lanes included: that is the extent. A map that would
+  // have to shrink below the floor to fit opens at the floor instead, and the
+  // minimap then shows where the window is on it.
   const latest = useRef(flow);
   latest.current = flow;
+  const wrap = useRef<HTMLDivElement>(null);
+  const [partial, setPartial] = useState(false);
+  // The canvas size the picture was last placed for.
+  const placedAt = useRef<Canvas | null>(null);
+  const sizeOf = (el: Element): Canvas => {
+    const { width, height } = el.getBoundingClientRect();
+    return { width, height };
+  };
   const frame = () => {
-    if (latest.current.extent) fitBounds(latest.current.extent, { padding: 0.06, duration: 250 });
+    const extent = latest.current.extent;
+    const el = wrap.current;
+    if (!extent || !el) return;
+    const size = sizeOf(el);
+    const start = startViewport(extent, size);
+    setPartial(!start.fits);
+    placedAt.current = size;
+    setViewport({ x: start.x, y: start.y, zoom: start.zoom }, { duration: 250 });
   };
   const framed = useRef(false);
 
@@ -52,11 +71,12 @@ function Canvas(props: CanvasProps) {
   const viewKey = `${view.focus.id}:${view.boxes.map((b) => b.id).join(",")}`;
   useEffect(() => {
     if (framed.current) frame();
-  }, [viewKey, flow.extent, fitBounds]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- frame reads the canvas size itself
+  }, [viewKey, flow.extent, setViewport]);
 
-  // The canvas changes size when the top bar wraps or the window moves; the
-  // picture has to follow, or its edges go off screen.
-  const wrap = useRef<HTMLDivElement>(null);
+  // The canvas changes size when the inspector opens, the top bar wraps or the
+  // window moves. The picture keeps its zoom and its middle, so selecting a box
+  // does not make the map jump; Fit is the way back to all of it.
   useEffect(() => {
     const el = wrap.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -64,7 +84,12 @@ function Canvas(props: CanvasProps) {
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (framed.current) frame();
+        const before = placedAt.current;
+        if (!framed.current || !before) return;
+        const after = sizeOf(el);
+        if (after.width === before.width && after.height === before.height) return;
+        placedAt.current = after;
+        setViewport(keepCentre(getViewport(), before, after), { duration: 120 });
       }, 80);
     });
     observer.observe(el);
@@ -72,7 +97,7 @@ function Canvas(props: CanvasProps) {
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [fitBounds]);
+  }, [setViewport, getViewport]);
 
   return (
     <div className="canvas" ref={wrap}>
@@ -109,6 +134,25 @@ function Canvas(props: CanvasProps) {
       onNodeDragStop={(_, node) => props.onMove(node.id, node.position)}
     >
       <Background gap={24} size={1} color="#d6dae6" />
+      <Panel position="top-right">
+        <button type="button" className="btn" onClick={frame} title="Show the whole map, or as much of it as stays readable">
+          Fit
+        </button>
+      </Panel>
+      {partial && (
+        <MiniMap
+          pannable
+          zoomable
+          position="bottom-right"
+          ariaLabel="The whole map, with the part on screen marked"
+          nodeColor={(node) =>
+            node.type === "boundary" ? "#e4e7ff" : (node as BoxFlowNode).data.box.role === "own" ? "#b9c2f7" : "#e1e4ec"
+          }
+          nodeStrokeColor={(node) => (node.type === "boundary" ? "#b9c0f5" : "#ffffff")}
+          maskColor="rgba(245, 246, 250, 0.72)"
+          style={{ width: 168, height: 108 }}
+        />
+      )}
       <Panel position="top-left" className="legend">
         {(Object.keys(EDGE_STYLE) as (keyof typeof EDGE_STYLE)[]).map((kind) => (
           <span key={kind} className="legend-item">
@@ -120,6 +164,20 @@ function Canvas(props: CanvasProps) {
             {kind}
           </span>
         ))}
+        {props.fold.available && (
+          <>
+            <span className="legend-sep" />
+            <button
+              type="button"
+              className="legend-toggle"
+              aria-pressed={props.fold.on}
+              title={props.fold.on ? "One box for every service this view uses" : "Each service in a box of its own"}
+              onClick={props.fold.onToggle}
+            >
+              Services: {props.fold.on ? "folded" : "one by one"}
+            </button>
+          </>
+        )}
         {props.competing && (
           <>
             <span className="legend-sep" />

@@ -32,6 +32,14 @@ def _relative(folder: str, root: str) -> str:
     return folder
 
 
+def _in_tree(path: str, held: set[str]) -> bool:
+    """Whether a cited path is in the tree: the file itself, or anything under it when it names a folder."""
+    if path in held:
+        return True
+    folder = path.rstrip("/") + "/"
+    return any(file.startswith(folder) for file in held)
+
+
 def _longest_root(path: str, roots: tuple[str, ...]) -> str:
     return max((r for r in roots if _under(path, r)), key=len, default="")
 
@@ -159,7 +167,15 @@ def build_snapshot(
                 attrs={"role": "platform" if key in {u.platform for u in units} else "service"},
             )
         )
-    for actor in manifest.actors:
+    # The manifest is the checkout's, so it names the people of every branch. An
+    # actor is on a map when the tree has a file the manifest cites as showing
+    # it; one with nothing cited is on every map.
+    held = set(extraction.tree_files or extraction.code_files)
+    shown = [
+        actor for actor in manifest.actors
+        if not actor.get("evidence") or any(_in_tree(path, held) for path in actor["evidence"])
+    ]
+    for actor in shown:
         nodes.append(
             Node(
                 id=actor["id"], parent="repo", kind="actor", name=actor.get("name", actor["id"]),
@@ -202,7 +218,7 @@ def build_snapshot(
     # An actor reaches the boxes the manifest says it uses. That is declared,
     # not read from code, so the evidence says so.
     known = {n.id for n in nodes}
-    for actor in manifest.actors:
+    for actor in shown:
         for target in actor.get("uses", []):
             if target in known:
                 add(actor["id"], target, "http", Evidence(file=MANIFEST_PATH, note="declared in the manifest"))

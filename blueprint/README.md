@@ -28,13 +28,23 @@ The first run installs nothing else; the map appears at the context level.
 
 ## Reading the map
 
-- **Context view** (the repository): systems on the left, the people who use
-  them (actors), and the services they talk to (externals).
+- **Context view** (the repository): the systems, the people who use them
+  (actors), what each deploys to, and one box for the services they use. A view
+  opens filling the window, and never smaller than 80%: one that does not fit
+  opens at 80% with a minimap, and **Fit** brings back as much as stays readable.
+- **Services are folded.** One box stands for every service a view uses, named
+  by how many there are and listing the most used. Click it to see them all and
+  who uses each; **Services** in the legend, or the button in that list, gives
+  each its own box again. What is *deployed to* always has its own box.
 - **Open a box**: double-click one with a `›`. Repository › system › container ›
   component. The breadcrumb above the map takes you back.
 - **Inspector**: click a box for its kind, source, routes, evidence
   (`file:line`) and files. Click an arrow for the calls behind it, for example
-  `frontend/src/api/client.ts:81 — backend/app/routes/documents.py`.
+  `frontend/src/api/client.ts:81 — backend/app/routes/documents.py`. The
+  inspector opens when something is picked and the map takes the whole window
+  the rest of the time; the three tabs stay one click away on the rail.
+- **A selection is a spotlight**: what the box is joined to keeps its arrows and
+  labels, everything else steps back. Click the empty canvas to clear it.
 - **Compare**: *Merge-base with main* ("what did this branch add"), *Since
   last seen*, or *Another ref*. Added boxes are green, changed amber, and a
   removed one comes back as a red dashed ghost. A box also says how many
@@ -47,7 +57,8 @@ The first run installs nothing else; the map appears at the context level.
   every gap the pipeline knows about.
 
 Edge colours: grey `code` (imports and calls), periwinkle `http` (a client
-call joined to a route), dashed blue `external`, dotted purple `deploy`.
+call joined to a route), dashed blue `external`, dotted purple `deploy`. Arrow
+labels are drawn from 90% zoom up, where they can be read.
 
 ## Command line
 
@@ -93,6 +104,11 @@ Rules worth knowing when you look at a map:
 - A **diff** matches boxes by id, then by file overlap with `git` renames, so a
   moved folder is *renamed* or *moved*, not a delete and an add. Every box on
   either side gets an entry.
+- **A stored map counts only while it was made the way maps are made now.**
+  Every map records what made it: Blueprint's own code, and the manifest. One
+  made by an earlier version of either is taken again before it is shown or
+  compared (about 3 s), so a comparison never shows the difference between two
+  ways of making a map as if it were a change in the repository.
 
 ## The declared model: `architecture/manifest.yaml`
 
@@ -116,7 +132,10 @@ actors:
 - `pinned: true` keeps a folder as its own component however small, with its
   files fixed.
 - An actor is something no adapter can infer: give it evidence (a file that
-  shows it) and the boxes it `uses`. The arrows are marked as declared.
+  shows it) and the boxes it `uses`. The arrows are marked as declared. The
+  manifest is the checkout's, so it names the people of every branch: an actor
+  is on a map only when that tree has a file cited as its evidence. One with
+  nothing cited is on every map.
 
 On the map, a box is **declared** only when the manifest changed it by a name
 or a pin; **extracted** is read from code; **auto** is derived.

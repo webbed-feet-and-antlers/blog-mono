@@ -36,6 +36,8 @@ const TURN = 24;
 /** How far a fan of edges may spread across the gap; column gaps are at least 72 wide. */
 const FAN = 40;
 const FAN_STEP = 8;
+/** Space between the lines that arrows crossing one gap take through it. */
+const RUN_STEP = 6;
 /** Space between the outermost box and the first lane, then between lanes. */
 const LANE = 20;
 const LANE_STEP = 18;
@@ -101,6 +103,31 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
   }
   const spread = (n: number): number => (n > 1 ? Math.min(FAN_STEP, FAN / (n - 1)) : 0);
 
+  // Edges that cross the same gap each take their own line through it, in the
+  // order of their sources: two whose runs overlap in height would else be
+  // drawn as one line, with no saying which end meets which.
+  interface Run {
+    x: number;
+    /** The middle of the gap the run is in; labels in one gap are kept apart. */
+    gap: number;
+  }
+  const gaps = new Map<string, { mid: number; list: View["edges"] }>();
+  for (const e of view.edges) {
+    const s = end.get(e.src);
+    const t = end.get(e.dst);
+    if (!s || !t || t.column - s.column !== 1) continue;
+    const key = `${s.right}|${t.left}`;
+    const gap = gaps.get(key);
+    if (gap) gap.list.push(e);
+    else gaps.set(key, { mid: (s.right + t.left) / 2, list: [e] });
+  }
+  const runs = new Map<string, Run>();
+  for (const { mid, list } of gaps.values()) {
+    const sorted = [...list].sort((a, b) => (end.get(a.src)!.midY - end.get(b.src)!.midY) || a.id.localeCompare(b.id));
+    const step = sorted.length > 1 ? Math.min(RUN_STEP, FAN / (sorted.length - 1)) : 0;
+    sorted.forEach((e, i) => runs.set(e.id, { x: mid + (i - (sorted.length - 1) / 2) * step, gap: mid }));
+  }
+
   const out = new Map<string, Routed>();
   for (const e of view.edges) {
     const s = end.get(e.src);
@@ -113,15 +140,16 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
 
     if (across === 1) {
       const mid = (s.right + t.left) / 2;
+      const run = runs.get(e.id)?.x ?? mid;
       const points = tidy([
         { x: sx, y: sy },
-        { x: mid, y: sy },
-        { x: mid, y: ty },
+        { x: run, y: sy },
+        { x: run, y: ty },
         { x: t.left, y: ty },
       ]);
       out.set(e.id, {
         points,
-        label: points.length === 2 ? middle(points[0], points[1]) : { x: mid, y: (sy + ty) / 2 },
+        label: points.length === 2 ? middle(points[0], points[1]) : { x: run, y: (sy + ty) / 2 },
         targetHandle: "in",
       });
       continue;
@@ -167,11 +195,12 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
   // Labels that share a column gap are kept apart: two edges can cross the same
   // gap at the same height, and their labels would land on top of each other.
   const perGap = new Map<number, Routed[]>();
-  for (const route of out.values()) {
-    if (route.points.length !== 4) continue;
-    const list = perGap.get(route.label.x);
+  for (const [id, route] of out) {
+    const gap = runs.get(id)?.gap;
+    if (route.points.length !== 4 || gap === undefined) continue;
+    const list = perGap.get(gap);
     if (list) list.push(route);
-    else perGap.set(route.label.x, [route]);
+    else perGap.set(gap, [route]);
   }
   for (const list of perGap.values()) {
     list.sort((a, b) => a.label.y - b.label.y);

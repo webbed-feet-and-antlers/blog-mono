@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .adapters.base import Fact, Gap
@@ -14,7 +14,7 @@ from .adapters.http_clients import ClientsAdapter
 from .adapters.http_routes import RoutesAdapter
 from .adapters.packages import PackagesAdapter
 from .git import GitRepo
-from .paths import is_test, walk_code
+from .paths import is_test, walk_all, walk_code
 from .sources.graphify import GraphifyShim
 from .sources.types import FileGraph, FileGraphSource
 
@@ -34,6 +34,8 @@ class Extraction:
     gaps: list[Gap]
     source: str
     source_version: str
+    # Every file the commit holds, prose included: a manifest may cite any of them.
+    tree_files: list[str] = field(default_factory=list)
 
 
 def extract(
@@ -49,6 +51,7 @@ def extract(
     repo.archive(sha, tree)
     try:
         code_files = walk_code(tree)
+        tree_files = walk_all(tree)
         shim = source or GraphifyShim(out_dir=scratch / "graphify" / sha)
         graph = shim.file_graph(tree)
         facts = [
@@ -62,7 +65,7 @@ def extract(
     finally:
         shutil.rmtree(tree, ignore_errors=True)
     return Extraction(
-        repo.name(), ref, sha, code_files, graph, facts, gaps, shim.name, shim.version
+        repo.name(), ref, sha, code_files, graph, facts, gaps, shim.name, shim.version, tree_files
     )
 
 

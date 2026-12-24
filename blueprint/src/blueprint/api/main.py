@@ -15,7 +15,7 @@ from .. import __version__
 from ..config import Config
 from ..git import GitError, GitRepo, RefNotFound
 from ..model.manifest import MANIFEST_PATH
-from ..pipeline import diff_refs, take_snapshot
+from ..pipeline import diff_refs, fresh_snapshot, take_snapshot
 from ..snapshot import Snapshot
 from ..sources.graphify import GraphifyError
 from ..sources.types import FileGraphSource
@@ -100,7 +100,8 @@ def create_app(
 
     @app.get("/api/snapshots/{commit}")
     async def snapshot(commit: str) -> Snapshot:
-        return store.load(commit)
+        # A stored map made by an earlier pipeline is taken again here, which takes seconds.
+        return await asyncio.to_thread(fresh_snapshot, repo, commit, config.scratch, manifest, None, source)
 
     @app.get("/api/diff")
     async def diff(base: str, head: str, merge_base: bool = False):

@@ -101,7 +101,7 @@ def test_a_manifest_names_boxes_pins_a_small_folder_and_declares_an_actor():
         "containers:\n  ctr-api: {name: Study API}\n"
         "components:\n"
         "  cmp-web-src-pages: {container: ctr-web, folder: web/src/pages, name: Pages, pinned: true}\n"
-        "actors:\n  - {id: actor-student, name: Student, evidence: [README.md]}\n"
+        "actors:\n  - {id: actor-student, name: Student, evidence: [web/src/pages/Home.tsx]}\n"
     )
 
     snapshot = build_snapshot(extraction(), manifest=manifest)
@@ -110,13 +110,13 @@ def test_a_manifest_names_boxes_pins_a_small_folder_and_declares_an_actor():
     pages = node(snapshot, "cmp-web-src-pages")
     assert (pages.files, pages.source) == (["web/src/pages/Home.tsx"], "declared")
     student = node(snapshot, "actor-student")
-    assert (student.kind, student.parent, student.evidence[0].file) == ("actor", "repo", "README.md")
+    assert (student.kind, student.parent, student.evidence[0].file) == ("actor", "repo", "web/src/pages/Home.tsx")
 
 
 def test_an_actor_points_at_the_boxes_the_manifest_says_it_uses():
     manifest = Manifest.from_yaml(
         "actors:\n"
-        "  - {id: actor-student, name: Student, evidence: [README.md], uses: [ctr-web]}\n"
+        "  - {id: actor-student, name: Student, evidence: [web/src/pages/Home.tsx], uses: [ctr-web]}\n"
         "  - {id: actor-ghost, name: Ghost, uses: [ctr-nothing]}\n"
     )
 
@@ -127,6 +127,37 @@ def test_an_actor_points_at_the_boxes_the_manifest_says_it_uses():
     arrow = next(e for e in snapshot.edges if e.src == "actor-student")
     assert arrow.evidence[0].file == "architecture/manifest.yaml"
     assert not any(e.src == "actor-ghost" for e in snapshot.edges), "a box that does not exist gets no arrow"
+
+
+def test_an_actor_is_on_a_map_only_when_the_tree_has_a_file_that_shows_it():
+    # The manifest is the checkout's, so it names the people of every branch: on
+    # a commit without the site, its reader is not in the picture.
+    manifest = Manifest.from_yaml(
+        "actors:\n"
+        "  - {id: actor-student, name: Student, evidence: [web/src/pages/Home.tsx], uses: [ctr-web]}\n"
+        "  - {id: actor-reader, name: Reader, evidence: [site/src/pages/index.astro], uses: [sys-web]}\n"
+        "  - {id: actor-anyone, name: Anyone, uses: [sys-web]}\n"
+    )
+
+    snapshot = build_snapshot(extraction(), manifest=manifest)
+
+    ids = {n.id for n in snapshot.nodes}
+    assert "actor-student" in ids
+    assert "actor-reader" not in ids, "nothing in this tree shows a reader"
+    assert not any(e.src == "actor-reader" for e in snapshot.edges)
+    assert "actor-anyone" in ids, "an actor with nothing cited is on every map"
+
+
+def test_a_folder_cited_as_evidence_counts_when_the_tree_has_anything_in_it():
+    here = Manifest.from_yaml(
+        "actors:\n  - {id: actor-student, name: Student, evidence: [web/src/pages], uses: [ctr-web]}\n"
+    )
+    elsewhere = Manifest.from_yaml(
+        "actors:\n  - {id: actor-student, name: Student, evidence: [site/src/pages], uses: [ctr-web]}\n"
+    )
+
+    assert "actor-student" in {n.id for n in build_snapshot(extraction(), manifest=here).nodes}
+    assert "actor-student" not in {n.id for n in build_snapshot(extraction(), manifest=elsewhere).nodes}
 
 
 def test_a_box_is_declared_only_when_the_manifest_changes_something():

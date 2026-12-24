@@ -39,11 +39,20 @@ def is_excluded(path: str, prefixes: Sequence[str] = DEFAULT_EXCLUDES) -> bool:
 def walk_code(tree: Path) -> list[str]:
     """Repo-relative code files, sorted, with excluded trees left out. Tests are
     included here and flagged separately by `is_test`."""
+    return _walk(tree, is_code)
+
+
+def walk_all(tree: Path) -> list[str]:
+    """Every file the tree holds, sorted, with excluded trees left out."""
+    return _walk(tree, None)
+
+
+def _walk(tree: Path, keep) -> list[str]:
     out = []
     for path in sorted(tree.rglob("*")):
         if not path.is_file():
             continue
         rel = path.relative_to(tree).as_posix()
-        if not is_excluded(rel) and is_code(rel):
+        if not is_excluded(rel) and (keep is None or keep(rel)):
             out.append(rel)
     return out

@@ -8,9 +8,18 @@ import { ComparePanel, CoveragePanel } from "./components/Panels.tsx";
 import type { Position } from "./model/flow.ts";
 import { layout } from "./model/layout.ts";
 import type { Diff, Snapshot, SnapshotSummary } from "./model/types.ts";
-import { buildView, hideUnchanged } from "./model/view.ts";
+import { buildView, foldServices, hideUnchanged } from "./model/view.ts";
 
 type Tab = "box" | "changes" | "coverage";
+
+/** The side panel: closed, so the map has the whole window, or showing one tab. */
+type Panel = "closed" | Tab;
+
+const TABS: [Tab, string][] = [
+  ["box", "Box"],
+  ["changes", "Changes"],
+  ["coverage", "Coverage"],
+];
 
 export default function App() {
   const [repo, setRepo] = useState<RepoInfo | null>(null);
@@ -31,7 +40,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, Position>>({});
-  const [tab, setTab] = useState<Tab>("box");
+  const [panel, setPanel] = useState<Panel>("closed");
+  // Services are folded into one box per view until the reader asks otherwise.
+  const [foldOn, setFoldOn] = useState(true);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +87,7 @@ export default function App() {
         setSelectedId(null);
         setSelectedEdge(null);
         setOverrides({});
+        setPanel("closed");
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(messageOf(e));
@@ -112,7 +124,7 @@ export default function App() {
       } finally {
         if (!cancelled) {
           setBusy(null);
-          setTab("changes");
+          setPanel("changes");
         }
       }
     })();
@@ -151,33 +163,53 @@ export default function App() {
     () => (snapshot ? buildView(snapshot, focusId, diff, baseSnapshot) : null),
     [snapshot, focusId, diff, baseSnapshot],
   );
-  const view = useMemo(
-    () => (fullView && diff && hideUnchangedOn ? hideUnchanged(fullView) : fullView),
-    [fullView, diff, hideUnchangedOn],
-  );
+  const view = useMemo(() => {
+    if (!fullView) return null;
+    const shown = foldOn ? foldServices(fullView) : fullView;
+    return diff && hideUnchangedOn ? hideUnchanged(shown) : shown;
+  }, [fullView, diff, hideUnchangedOn, foldOn]);
   const placed = useMemo(() => (view ? layout(view) : null), [view]);
   const box = view?.boxes.find((b) => b.id === selectedId) ?? null;
   const edge = view?.edges.find((e) => e.id === selectedEdge) ?? null;
+  // Whether there is anything to fold comes from the unfolded view.
+  const foldable = useMemo(() => (fullView ? foldServices(fullView) !== fullView : false), [fullView]);
 
+  // Opening a level, or clicking the empty canvas, closes the panel: the map
+  // has the window again. Picking a box or an arrow opens it on that.
   const drill = useCallback((id: string) => {
     setFocusId(id);
     setSelectedId(null);
     setSelectedEdge(null);
+    setPanel("closed");
   }, []);
   const select = useCallback((id: string | null) => {
     setSelectedId(id);
     if (id) {
       setSelectedEdge(null);
-      setTab("box");
+      setPanel("box");
+    } else {
+      setPanel("closed");
     }
   }, []);
   const selectEdge = useCallback((id: string | null) => {
     setSelectedEdge(id);
     if (id) {
       setSelectedId(null);
-      setTab("box");
+      setPanel("box");
+    } else {
+      setPanel("closed");
     }
   }, []);
+  const closePanel = useCallback(() => {
+    setSelectedId(null);
+    setSelectedEdge(null);
+    setPanel("closed");
+  }, []);
+  // Folding is a new picture: whatever was selected may no longer be on it.
+  const toggleFold = useCallback(() => {
+    setFoldOn((on) => !on);
+    closePanel();
+  }, [closePanel]);
   const move = useCallback((id: string, position: Position) => {
     setOverrides((previous) => ({ ...previous, [id]: position }));
   }, []);
@@ -213,7 +245,7 @@ export default function App() {
         </div>
       )}
 
-      <div className="main">
+      <div className={`main${panel === "closed" ? "" : " panel-open"}`}>
         <section className="stage">
           {view && (
             <nav className="crumbs" aria-label="Map level">
@@ -242,6 +274,7 @@ export default function App() {
                 selectedId={selectedId}
                 selectedEdge={selectedEdge}
                 overrides={overrides}
+                fold={{ available: foldable, on: foldOn, onToggle: toggleFold }}
                 onSelect={select}
                 onSelectEdge={selectEdge}
                 onDrill={drill}
@@ -256,39 +289,46 @@ export default function App() {
           </div>
         </section>
 
-        <aside className="sidebar">
-          <div className="tabs" role="tablist">
-            {(
-              [
-                ["box", "Box"],
-                ["changes", "Changes"],
-                ["coverage", "Coverage"],
-              ] as [Tab, string][]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                className={tab === id ? "active" : undefined}
-              >
+        {panel === "closed" ? (
+          <aside className="rail">
+            {TABS.map(([id, label]) => (
+              <button key={id} type="button" className="rail-button" onClick={() => setPanel(id)}>
                 {label}
               </button>
             ))}
-          </div>
-          <div className="panel" role="tabpanel">
-            {tab === "box" && <Inspector box={box} edge={edge} />}
-            {tab === "changes" &&
-              (diff ? (
-                <ComparePanel diff={diff} baseSnapshot={baseSnapshot} hideUnchanged={hideUnchangedOn} onHideUnchanged={setHideUnchangedOn} />
-              ) : (
-                <div className="empty">Pick a comparison above to see what changed.</div>
+          </aside>
+        ) : (
+          <aside className="sidebar">
+            <div className="tabs" role="tablist">
+              {TABS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={panel === id}
+                  onClick={() => setPanel(id)}
+                  className={panel === id ? "active" : undefined}
+                >
+                  {label}
+                </button>
               ))}
-            {tab === "coverage" &&
-              (snapshot ? <CoveragePanel snapshot={snapshot} /> : <div className="empty">Extract a map first.</div>)}
-          </div>
-        </aside>
+              <button type="button" className="tabs-close" aria-label="Close the panel" title="Close" onClick={closePanel}>
+                ×
+              </button>
+            </div>
+            <div className="panel" role="tabpanel">
+              {panel === "box" && <Inspector box={box} edge={edge} onUnfold={foldOn ? toggleFold : undefined} />}
+              {panel === "changes" &&
+                (diff ? (
+                  <ComparePanel diff={diff} baseSnapshot={baseSnapshot} hideUnchanged={hideUnchangedOn} onHideUnchanged={setHideUnchangedOn} />
+                ) : (
+                  <div className="empty">Pick a comparison above to see what changed.</div>
+                ))}
+              {panel === "coverage" &&
+                (snapshot ? <CoveragePanel snapshot={snapshot} /> : <div className="empty">Extract a map first.</div>)}
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );

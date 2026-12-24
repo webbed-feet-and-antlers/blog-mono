@@ -7,6 +7,8 @@ import pytest
 
 from blueprint.api.main import FRONTEND_DIST, create_app
 from blueprint.config import Config
+from blueprint.maker import maker
+from blueprint.model.manifest import MANIFEST_PATH
 from repos import REPO, EmptySource
 
 
@@ -50,6 +52,19 @@ async def test_extract_reports_a_bad_ref_instead_of_crashing(client):
 
     assert response.status_code == 404
     assert "unknown ref 'nope'" in response.json()["detail"]
+
+
+async def test_reading_a_map_made_by_an_earlier_pipeline_takes_it_again(client, tmp_path):
+    summary = (await client.post("/api/extract", json={"ref": "main"})).json()
+    path = tmp_path / "scratch" / "snapshots" / f"{summary['commit']}.json"
+    stored = json.loads(path.read_text())
+    stored["made_by"] = ""
+    path.write_text(json.dumps(stored))
+
+    snapshot = (await client.get(f"/api/snapshots/{summary['commit']}")).json()
+
+    assert snapshot["made_by"] == maker(client.root / MANIFEST_PATH)
+    assert snapshot["ref"] == "main"
 
 
 async def test_diff_can_start_from_the_last_snapshot_marked_seen(client):
