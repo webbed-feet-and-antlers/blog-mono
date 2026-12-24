@@ -91,6 +91,12 @@ class GitRepo:
         if proc.wait() != 0:
             raise GitError(f"git archive {sha} failed")
 
+    def show(self, sha: str, path: str) -> str:
+        """The content of one file as it was committed in `sha`, never the working copy's."""
+        if not _SHA.fullmatch(sha):
+            raise GitError(f"not a commit id: {sha!r}")
+        return self.run("show", f"{sha}:{path}")
+
     def head_ref(self) -> str:
         """The checked-out branch, or HEAD when detached."""
         proc = subprocess.run(

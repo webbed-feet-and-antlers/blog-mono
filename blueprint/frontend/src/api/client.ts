@@ -52,6 +52,30 @@ export interface State {
   last_seen: Record<string, string>;
 }
 
+/** Lines of one file of a commit, numbered from 1. */
+export interface SourcePage {
+  path: string;
+  commit: string;
+  from: number;
+  to: number;
+  total: number;
+  lines: string[];
+}
+
+/** The function or class that starts on a line: its whole docstring, and where it ends. */
+export interface SymbolInfo {
+  path: string;
+  line: number;
+  kind: string;
+  doc: string;
+  end_line: number;
+}
+
+const at = (commit: string, what: string, params: Record<string, string | number>): string =>
+  `/api/snapshots/${encodeURIComponent(commit)}/${what}?${new URLSearchParams(
+    Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)])),
+  )}`;
+
 export const api = {
   repo: () => request<RepoInfo>("/api/repo"),
   refs: (query = "") => request<Ref[]>(`/api/refs?query=${encodeURIComponent(query)}`),
@@ -65,6 +89,9 @@ export const api = {
   state: () => request<State>("/api/state"),
   markSeen: (repo: string, commit: string) =>
     request<State>("/api/state", { ...json({ last_seen: { [repo]: commit } }), method: "PUT" }),
+  source: (commit: string, path: string, start = 1, end?: number) =>
+    request<SourcePage>(at(commit, "source", end === undefined ? { path, start } : { path, start, end })),
+  symbol: (commit: string, path: string, line: number) => request<SymbolInfo>(at(commit, "symbol", { path, line })),
 };
 
 export function messageOf(error: unknown): string {

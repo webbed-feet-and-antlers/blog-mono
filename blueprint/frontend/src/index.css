@@ -782,6 +782,57 @@ select {
   font-size: 13px;
 }
 
+/* A docstring, whole: kept as it was written, including its line breaks. */
+.doc {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+/* Code as it is in the file, numbered as in an editor. */
+.code {
+  margin: 0 0 8px;
+  padding: 8px 0;
+  max-height: 460px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f7f8fb;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.code-line {
+  display: flex;
+  white-space: pre;
+}
+
+.code-no {
+  flex: 0 0 46px;
+  padding-right: 12px;
+  color: var(--faint);
+  text-align: right;
+  user-select: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions .btn {
+  display: inline-flex;
+  align-items: center;
+  height: auto;
+  padding: 5px 10px;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+}
+
 .stat {
   display: flex;
   justify-content: space-between;

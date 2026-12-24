@@ -32,3 +32,14 @@ export function refLabel(ref: string): string {
 export function plural(count: number, noun: string, pluralNoun = `${noun}s`): string {
   return `${count} ${count === 1 ? noun : pluralNoun}`;
 }
+
+/** The path from the root of the repository, and the line: what an editor is told to open. */
+export function whereIs(path: string, line: number): string {
+  return `${path}:${line}`;
+}
+
+/** A link that opens the file at a line in VS Code, or anything else that answers vscode://. */
+export function editorLink(root: string, path: string, line: number): string {
+  const whole = `${root.replace(/^\/+|\/+$/g, "")}/${path}`;
+  return `vscode://file/${whole.split("/").map(encodeURIComponent).join("/")}:${line}`;
+}

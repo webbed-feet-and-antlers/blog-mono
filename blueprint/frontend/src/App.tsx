@@ -343,7 +343,16 @@ export default function App() {
               </button>
             </div>
             <div className="panel" role="tabpanel">
-              {panel === "box" && <Inspector box={box} edge={edge} code={snapshot?.code} onOpen={open} onUnfold={foldOn ? toggleFold : undefined} />}
+              {panel === "box" && (
+                <Inspector
+                  box={box}
+                  edge={edge}
+                  code={snapshot?.code}
+                  onOpen={open}
+                  where={repo && snapshot ? { commit: snapshot.commit, root: repo.root } : null}
+                  onUnfold={foldOn ? toggleFold : undefined}
+                />
+              )}
               {panel === "changes" &&
                 (diff ? (
                   <ComparePanel diff={diff} baseSnapshot={baseSnapshot} hideUnchanged={hideUnchangedOn} onHideUnchanged={setHideUnchangedOn} />
