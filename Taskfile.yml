@@ -2,10 +2,11 @@ version: "3"
 
 # Top-level entrypoint. Site/dev tasks live here; POSSE syndication tasks are
 # namespaced under `posse:` and pulled in from site/Taskfile.posse.yml; AI
-# study-app tasks are namespaced under `study-app:`.
+# study-app tasks are namespaced under `study-app:`; the repository map under
+# `blueprint:`.
 #
 # Run `task --list` to see everything, `task posse --list` for syndication,
-# `task study-app --list` for the study app.
+# `task study-app --list` for the study app, `task blueprint --list` for the map.
 
 includes:
   posse:
@@ -107,3 +108,46 @@ tasks:
     dir: study-app/backend
     cmds:
       - "EVALS_SPLIT=test VIRTUAL_ENV= uv run pytest evals/ -m evals -rA --tb=short"
+
+  # --- Blueprint -------------------------------------------------------------
+  # A read-only map of this repository: systems, containers, components, what
+  # they talk to, and what a branch changed. See blueprint/README.md.
+
+  blueprint:install:
+    desc: "Install blueprint backend (uv) + web app (npm) deps"
+    cmds:
+      - cmd: "VIRTUAL_ENV= uv --directory blueprint sync"
+      - cmd: "npm --prefix blueprint/frontend install"
+
+  blueprint:backend:
+    desc: "Start the blueprint API on :8001 (serves the built web app too)"
+    dir: blueprint
+    cmds:
+      - "VIRTUAL_ENV= uv run blueprint serve --port 8001"
+
+  blueprint:frontend:
+    desc: "Start the blueprint web app with live reload on :5174 (proxies /api to :8001)"
+    dir: blueprint/frontend
+    cmds:
+      - npm run dev
+
+  blueprint:dev:
+    desc: "Start both the API (:8001) and the web app (:5174)"
+    deps: [blueprint:backend, blueprint:frontend]
+
+  blueprint:check:
+    desc: "Type-check the web app"
+    dir: blueprint/frontend
+    cmds:
+      - npm run check
+
+  blueprint:test:
+    desc: "Run the blueprint test suites (pytest + node:test)"
+    cmds:
+      - cmd: "VIRTUAL_ENV= uv --directory blueprint run pytest tests/ -q"
+      - cmd: "npm --prefix blueprint/frontend test"
+
+  blueprint:snapshot:
+    desc: "Map a ref into .blueprint/snapshots (default: HEAD). `task blueprint:snapshot -- main`"
+    cmds:
+      - 'VIRTUAL_ENV= uv --directory blueprint run blueprint snapshot --ref {{.CLI_ARGS | default "HEAD"}}'

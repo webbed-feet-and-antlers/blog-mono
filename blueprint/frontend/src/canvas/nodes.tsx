@@ -1,0 +1,71 @@
+import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+
+import type { ViewBox } from "../model/view.ts";
+
+export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean }, "box">;
+export type BoundaryFlowNode = Node<{ title: string }, "boundary">;
+
+function subtitle(box: ViewBox): string {
+  const n = box.node;
+  const parts: string[] = [];
+  // A component owns files; the levels above it own boxes.
+  if (n.kind === "component") parts.push(`${n.file_count} ${n.file_count === 1 ? "file" : "files"}`);
+  else if (box.children > 0) parts.push(`${box.children} ${box.children === 1 ? "part" : "parts"}`);
+  if (n.tech) parts.push(n.tech);
+  const platform = n.attrs.platform;
+  if (typeof platform === "string" && platform) parts.push(platform);
+  return parts.join(" · ");
+}
+
+// Handles: "in" on the left, "in-r" on the right for edges that come back,
+// "out" on the right. The router picks which one an edge enters by.
+export function BoxNode({ data }: NodeProps<BoxFlowNode>) {
+  const { box, selected, competing } = data;
+  const state = competing ? box.state : "unchanged";
+  const sub = subtitle(box);
+  return (
+    <div className={`box role-${box.role} state-${state}${selected ? " is-selected" : ""}`}>
+      <Handle type="target" position={Position.Left} id="in" className="handle" />
+      <Handle type="target" position={Position.Right} id="in-r" className="handle handle-quiet" />
+      <div className="box-name" title={box.node.name}>
+        {box.node.name}
+        {box.drill && (
+          <span className="box-chevron" title="Double-click to open">
+            ›
+          </span>
+        )}
+      </div>
+      {sub && <div className="box-sub">{sub}</div>}
+      {box.changes && (
+        <div className="box-changes">
+          <span className="delta delta-added">+{box.changes.added}</span>
+          <span className="delta delta-changed">~{box.changes.changed}</span>
+          <span className="delta delta-removed">−{box.changes.removed}</span>
+          <span className="delta-note">inside</span>
+        </div>
+      )}
+      {box.node.badges.length > 0 && (
+        <div className="box-badges">
+          {box.node.badges.slice(0, 2).map((badge) => (
+            <span key={badge.kind} className={`badge badge-${badge.kind}`} title={badge.text}>
+              {badge.text}
+            </span>
+          ))}
+        </div>
+      )}
+      <Handle type="source" position={Position.Right} className="handle" />
+    </div>
+  );
+}
+
+/** The focus itself: a dashed box around its children, not something you can pick. */
+export function BoundaryNode({ data }: NodeProps<BoundaryFlowNode>) {
+  return (
+    <div className="boundary">
+      <Handle type="target" position={Position.Left} id="in" className="boundary-handle" />
+      <Handle type="target" position={Position.Right} id="in-r" className="boundary-handle" />
+      <div className="boundary-title">{data.title}</div>
+      <Handle type="source" position={Position.Right} id="out" className="boundary-handle" />
+    </div>
+  );
+}

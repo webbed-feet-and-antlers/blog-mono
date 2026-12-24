@@ -1,0 +1,34 @@
+{
+  "multigraph": true,
+  "hyperedges": [],
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "nodes": [
+    {"id": "app_routes_activity", "label": "activity.py", "file_type": "code", "source_file": "app/routes/activity.py", "source_location": "L1", "_origin": "ast"},
+    {"id": "app_routes_activity_track_activities", "label": "track_activities()", "file_type": "code", "source_file": "app/routes/activity.py", "source_location": "L33", "_callable": true, "_origin": "ast"},
+    {"id": "app_routes_activity_py_post", "label": "post", "file_type": "code", "source_file": "app/routes/activity.py", "source_location": "L12", "_origin": "ast"},
+    {"id": "app_routes_activity_init", "label": "__init__.py", "file_type": "code", "source_file": "app/routes/__init__.py", "source_location": "L1", "_origin": "ast"},
+    {"id": "app_events_domain_activityentry", "label": "ActivityEntry", "file_type": "code", "source_file": "app/events/domain.py", "source_location": "L12", "_origin": "ast"},
+    {"id": "app_schemas", "label": "schemas.py", "file_type": "code", "source_file": "app/schemas.py", "source_location": "L1", "_origin": "ast"},
+    {"id": "app_schemas_activitybatchin", "label": "ActivityBatchIn", "file_type": "code", "source_file": "app/schemas.py", "source_location": "L40", "_origin": "ast"},
+    {"id": "app_db_rationale_58", "label": "FastAPI dependency that yields an async DB session.", "file_type": "rationale", "source_file": "app/db.py", "source_location": "L58", "_origin": "ast"},
+    {"id": "json", "label": "json", "file_type": "concept", "type": "external", "external": true, "source_file": ""},
+    {"id": "ref_clerk_clerk_react", "label": "@clerk/clerk-react", "file_type": "concept", "source_file": "frontend/package.json", "source_location": "L12", "_origin": "ast"},
+    {"id": "web_auth", "label": "Auth.tsx", "file_type": "code", "source_file": "frontend/src/components/Auth.tsx", "source_location": "L1", "_origin": "ast"},
+    {"id": "frontend_package", "label": "package.json", "file_type": "code", "source_file": "frontend/package.json", "source_location": "L1", "_origin": "ast"},
+    {"id": "agents_skill_template_main", "label": "main.tsx", "file_type": "code", "source_file": ".agents/skills/x/templates/main.tsx", "source_location": "L1", "_origin": "ast"}
+  ],
+  "edges": [
+    {"source": "app_routes_activity", "target": "app_routes_activity_track_activities", "relation": "contains", "confidence": "EXTRACTED", "source_file": "app/routes/activity.py", "source_location": "L33", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity", "target": "app_routes_activity_py_post", "relation": "contains", "confidence": "EXTRACTED", "source_file": "app/routes/activity.py", "source_location": "L12", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_track_activities", "target": "app_events_domain_activityentry", "relation": "calls", "confidence": "EXTRACTED", "source_file": "app/routes/activity.py", "source_location": "L40", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_track_activities", "target": "app_schemas_activitybatchin", "relation": "uses", "confidence": "INFERRED", "confidence_score": 0.85, "source_file": "app/routes/activity.py", "source_location": "L44", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_track_activities", "target": "json", "relation": "calls", "confidence": "EXTRACTED", "source_file": "app/routes/activity.py", "source_location": "L45", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_track_activities", "target": "app_routes_activity_py_post", "relation": "references", "confidence": "EXTRACTED", "source_file": "app/routes/activity.py", "source_location": "L33", "context": "decorator", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_init", "target": "app_schemas", "relation": "imports_from", "confidence": "EXTRACTED", "source_file": "app/routes/__init__.py", "source_location": "L2", "context": "import", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_init", "target": "app_schemas_activitybatchin", "relation": "imports", "confidence": "EXTRACTED", "source_file": "app/routes/__init__.py", "source_location": "L2", "weight": 1.0, "_origin": "ast"},
+    {"source": "app_routes_activity_init", "target": "ref_clerk_clerk_react", "relation": "imports_from", "confidence": "EXTRACTED", "source_file": "app/routes/__init__.py", "source_location": "L3", "context": "import", "weight": 1.0, "_origin": "ast"},
+    {"source": "web_auth", "target": "ref_clerk_clerk_react", "relation": "imports_from", "confidence": "EXTRACTED", "source_file": "frontend/src/components/Auth.tsx", "source_location": "L2", "context": "import", "weight": 1.0, "_origin": "ast"},
+    {"source": "agents_skill_template_main", "target": "app_schemas", "relation": "imports_from", "confidence": "EXTRACTED", "source_file": ".agents/skills/x/templates/main.tsx", "source_location": "L1", "context": "import", "weight": 1.0, "_origin": "ast"}
+  ]
+}

@@ -1,0 +1,59 @@
+# External systems this repository's code talks to. Each source is matched on
+# environment variable names, dependency names, hardcoded hosts and file paths.
+# Edit freely; `architecture/manifest.yaml` may point at another catalogue.
+- id: clerk
+  name: Clerk
+  env: ["CLERK_*", "VITE_CLERK_*"]
+  packages: ["clerk-backend-api", "@clerk/*"]
+  hosts: ["clerk.com", "clerk.dev"]
+- id: openrouter
+  name: OpenRouter
+  env: ["OPENROUTER_*"]
+  # The openai SDK is pointed at OpenRouter by env; the env name is the decider.
+  hosts: ["openrouter.ai"]
+- id: supabase
+  name: Supabase
+  env: ["SUPABASE_*"]
+  packages: ["asyncpg", "pgvector", "supabase"]
+  hosts: ["supabase.co"]
+  paths: ["**/supabase/config.toml"]
+- id: umami
+  name: Umami
+  env: ["UMAMI_*", "VITE_UMAMI_*"]
+  hosts: ["umami.is"]
+- id: devto
+  name: dev.to
+  env: ["DEV_TO_*"]
+  hosts: ["dev.to"]
+- id: bluesky
+  name: Bluesky
+  env: ["BLUESKY_*"]
+  hosts: ["bsky.social", "bsky.app"]
+- id: mastodon
+  name: Mastodon
+  env: ["MASTODON_*"]
+  hosts: ["joinmastodon.org"]
+- id: buffer
+  name: Buffer
+  env: ["BUFFER_*"]
+  hosts: ["api.buffer.com", "buffer.com"]
+- id: medium
+  name: Medium
+  hosts: ["medium.com"]
+- id: substack
+  name: Substack
+  env: ["SUBSTACK_*"]
+  hosts: ["substack.com"]
+- id: indiehackers
+  name: Indie Hackers
+  env: ["IH_*"]
+  hosts: ["indiehackers.com"]
+- id: github
+  name: GitHub
+  hosts: ["github.com", "githubusercontent.com"]
+- id: google-fonts
+  name: Google Fonts
+  hosts: ["fonts.googleapis.com", "fonts.gstatic.com"]
+- id: jsdelivr
+  name: jsDelivr
+  hosts: ["cdn.jsdelivr.net"]

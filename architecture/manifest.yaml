@@ -1,0 +1,68 @@
+# The declared model. `blueprint freeze` writes the identity of every box; what
+# is edited by hand is names, `pinned: true` on components that must stay, and
+# actors with the boxes they `uses`. Freeze keeps those.
+version: 1
+systems:
+  sys-embeddings: {name: Embeddings}
+  sys-site: {name: Site}
+  sys-study-app: {name: Study app}
+containers:
+  ctr-embeddings: {name: Embeddings service}
+  ctr-inkpens-study: {name: Study API}
+  ctr-inkpens-study-web: {name: Study web app}
+  ctr-site: {name: Site}
+components:
+  cmp-embeddings-core: {container: ctr-embeddings, folder: embeddings, name: Core}
+  cmp-embeddings-modules: {container: ctr-embeddings, folder: embeddings/modules,
+    name: Modules}
+  cmp-inkpens-study-agent: {container: ctr-inkpens-study, folder: study-app/backend/app/agent,
+    name: Agent, pinned: true}
+  cmp-inkpens-study-core: {container: ctr-inkpens-study, folder: study-app/backend/app,
+    name: Core}
+  cmp-inkpens-study-events: {container: ctr-inkpens-study, folder: study-app/backend/app/events,
+    name: Events}
+  cmp-inkpens-study-events-handlers: {container: ctr-inkpens-study, folder: study-app/backend/app/events/handlers,
+    name: Handlers}
+  cmp-inkpens-study-recommend: {container: ctr-inkpens-study, folder: study-app/backend/app/recommend,
+    name: Recommend}
+  cmp-inkpens-study-routes: {container: ctr-inkpens-study, folder: study-app/backend/app/routes,
+    name: Routes, pinned: true}
+  cmp-inkpens-study-versions: {container: ctr-inkpens-study, folder: study-app/backend/migrations/versions,
+    name: Migrations}
+  cmp-inkpens-study-web-core: {container: ctr-inkpens-study-web, folder: study-app/frontend,
+    name: Build config}
+  cmp-inkpens-study-web-src: {container: ctr-inkpens-study-web, folder: study-app/frontend/src,
+    name: App shell}
+  cmp-inkpens-study-web-src-api: {container: ctr-inkpens-study-web, folder: study-app/frontend/src/api,
+    name: Api}
+  cmp-inkpens-study-web-src-components: {container: ctr-inkpens-study-web, folder: study-app/frontend/src/components,
+    name: Components}
+  cmp-inkpens-study-web-src-components-ui: {container: ctr-inkpens-study-web, folder: study-app/frontend/src/components/ui,
+    name: Ui}
+  cmp-inkpens-study-web-src-hooks: {container: ctr-inkpens-study-web, folder: study-app/frontend/src/hooks,
+    name: Hooks}
+  cmp-inkpens-study-web-src-lib: {container: ctr-inkpens-study-web, folder: study-app/frontend/src/lib,
+    name: Lib}
+  cmp-site-core: {container: ctr-site, folder: site, name: Astro config}
+  cmp-site-scripts: {container: ctr-site, folder: site/scripts, name: Scripts}
+  cmp-site-scripts-lib: {container: ctr-site, folder: site/scripts/lib, name: Publishing lib}
+  cmp-site-scripts-lib-platforms: {container: ctr-site, folder: site/scripts/lib/platforms,
+    name: Platforms}
+  cmp-site-src-components: {container: ctr-site, folder: site/src/components, name: Components}
+  cmp-site-src-components-react: {container: ctr-site, folder: site/src/components/react,
+    name: React islands}
+  cmp-site-src-layouts: {container: ctr-site, folder: site/src/layouts, name: Layouts}
+  cmp-site-src-lib: {container: ctr-site, folder: site/src/lib, name: Site lib}
+  cmp-site-src-pages: {container: ctr-site, folder: site/src/pages, name: Pages}
+  cmp-site-src-pages-blog: {container: ctr-site, folder: site/src/pages/blog, name: Blog}
+  cmp-site-src-pages-og: {container: ctr-site, folder: site/src/pages/og, name: Og}
+  cmp-site-src-pages-tags: {container: ctr-site, folder: site/src/pages/tags, name: Tags}
+actors:
+- id: actor-reader
+  name: Reader
+  evidence: [site/src/pages/index.astro]
+  uses: [sys-site]
+- id: actor-student
+  name: Student
+  evidence: [study-app/frontend/src/router.tsx]
+  uses: [ctr-inkpens-study-web]

@@ -1,0 +1,47 @@
+name: Blueprint checks
+
+# PR-time validation for blueprint, the repository map: pipeline tests (the
+# live Graphify test included) and the web app's typecheck, tests and build.
+# Runs only when the tool or the declared architecture changes.
+
+on:
+  pull_request:
+    paths: ["blueprint/**", "architecture/**", ".github/workflows/blueprint-check.yml"]
+  push:
+    branches-ignore: [main]
+    paths: ["blueprint/**", "architecture/**", ".github/workflows/blueprint-check.yml"]
+
+concurrency:
+  group: blueprint-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blueprint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      # No LLM keys anywhere: the pipeline is deterministic and offline.
+      - run: uv run pytest tests/ -q
+      # The real pipeline on this checkout: a sound, repeatable map of HEAD.
+      - run: uv run pytest tests/ -q -m slow
+
+  web-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: blueprint/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run check
+      # node:test runs the TypeScript model directly; 22.18+ strips types.
+      - run: npm test
+      - run: npm run build
