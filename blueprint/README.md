@@ -73,6 +73,14 @@ The first run installs nothing else; the map appears at the context level.
   the rest of the time; the three tabs stay one click away on the rail.
 - **A selection is a spotlight**: what the box is joined to keeps its arrows and
   labels, everything else steps back. Click the empty canvas to clear it.
+- **Main lines**: only the arrows that step from one column to the next are
+  drawn. An arrow that skips a column, or comes back, would have to go round the
+  outside, so it is counted instead: each box says how many leave it (`→ 9`) and
+  enter it (`← 21`). Hover a box to draw its counted arrows as curves beneath
+  the boxes; click it to keep them drawn, in the spotlight. **Arrows** in the
+  legend draws every arrow again, each round the outside as before. While
+  comparing, an arrow that carries a change is drawn whatever the switch says.
+  The repository view never counts: its overview is meant to be whole.
 - **Compare**: *Merge-base with main* ("what did this branch add"), *Since
   last seen*, or *Another ref*. Added boxes are green, changed amber, and a
   removed one comes back as a red dashed ghost. A box also says how many
@@ -86,7 +94,10 @@ The first run installs nothing else; the map appears at the context level.
 
 Edge colours: grey `code` (imports and calls), periwinkle `http` (a client
 call joined to a route), dashed blue `external`, dotted purple `deploy`. Arrow
-labels are drawn from 90% zoom up, where they can be read.
+labels are drawn from 90% zoom up, where they can be read, and always for the
+arrows of a hovered or picked box. A label that would sit under a box is moved
+to the nearest clear point of its arrow; one with nowhere clear is drawn above
+the boxes.
 
 ## Command line
 
