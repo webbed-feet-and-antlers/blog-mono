@@ -1,7 +1,7 @@
 import type { Edge, Node } from "@xyflow/react";
 
 import type { Layout, Placed, Rect } from "./layout.ts";
-import { routeEdges } from "./route.ts";
+import { curveMid, curvePath, routeEdges, roundedPath } from "./route.ts";
 import type { ChangeState } from "./types.ts";
 import { FOLD_ID, type View, type ViewEdge } from "./view.ts";
 
@@ -10,12 +10,27 @@ export interface Position {
   y: number;
 }
 
+/** Arrows of a box that are counted on it instead of drawn. */
+export interface Counted {
+  /** The ones that leave it. */
+  out: number;
+  /** The ones that enter it. */
+  in: number;
+}
+
 export interface FlowOptions {
   selectedId: string | null;
   selectedEdge: string | null;
   competing: boolean;
   /** Where the user dragged boxes; the layout is only the starting point. */
   overrides: Record<string, Position>;
+  /**
+   * Main lines: only the arrows that step from one column to the next are drawn.
+   * One that goes round the outside is counted on its boxes until something asks for it.
+   */
+  mainLines: boolean;
+  /** The box under the pointer: the arrows counted on it are drawn while it is. */
+  hoveredId: string | null;
 }
 
 export const EDGE_STYLE: Record<ViewEdge["kind"], { stroke: string; dash?: string }> = {
@@ -78,7 +93,27 @@ export function edgeLabel(e: ViewEdge): string {
   return e.count > 1 ? `×${e.count}` : "";
 }
 
-export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: Node[]; edges: Edge[]; extent: Rect | null } {
+/** Every box as the router sees it: where the layout put it, or where the user dragged it. */
+function screenBoxes(view: View, placed: Layout, overrides: Record<string, Position>): Map<string, Placed> {
+  const boxes = new Map<string, Placed>();
+  for (const box of view.boxes) {
+    const p = placed.boxes.get(box.id);
+    if (!p) continue;
+    const at = overrides[box.id] ?? p;
+    boxes.set(box.id, { ...p, x: at.x, y: at.y });
+  }
+  return boxes;
+}
+
+/** How many arrows of a view go round the outside: the ones main lines counts instead of drawing. None at the top. */
+export function detourCount(view: View, placed: Layout): number {
+  if (view.focus.kind === "repo") return 0;
+  let count = 0;
+  for (const route of routeEdges(view, screenBoxes(view, placed, {}), placed.boundary).values()) if (route.detour) count++;
+  return count;
+}
+
+export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: Node[]; edges: Edge[]; extent: Rect | null; long: number } {
   // A selection is a spotlight: what it is joined to stays, everything else fades.
   const pickedEdge = opts.selectedEdge === null ? null : (view.edges.find((e) => e.id === opts.selectedEdge) ?? null);
   const joined = new Set<string>();
@@ -89,29 +124,60 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
   if (pickedEdge) joined.add(pickedEdge.src).add(pickedEdge.dst);
   const spotlight = opts.selectedId !== null || pickedEdge !== null;
 
+  const bounds = placed.boundary;
+  const boxes = screenBoxes(view, placed, opts.overrides);
+  const routed = routeEdges(view, boxes, bounds);
+
+  // Main lines: an arrow that goes round the outside is counted on its boxes. It is
+  // drawn after all when it belongs to the box picked or under the pointer (a picked
+  // box has every arrow of its own drawn, so a row of its inspector needs no arrow of
+  // its own), and, while comparing, when it carries a change. The focus's own arrows
+  // are too few to count, and it has no edge to show a count on.
+  // The repository is not counted at all: its overview is meant to be whole.
+  const askedFor = (e: ViewEdge): boolean =>
+    (opts.selectedId !== null && (e.src === opts.selectedId || e.dst === opts.selectedId)) ||
+    (opts.hoveredId !== null && (e.src === opts.hoveredId || e.dst === opts.hoveredId));
+  const goesRound = (e: ViewEdge): boolean =>
+    opts.mainLines &&
+    view.focus.kind !== "repo" &&
+    routed.get(e.id)?.detour === true &&
+    !(opts.competing && e.state !== "unchanged") &&
+    !(view.boundary && (e.src === view.focus.id || e.dst === view.focus.id));
+  const isCounted = new Set<string>();
+  const counted = new Map<string, Counted>();
+  for (const e of view.edges) {
+    if (!goesRound(e) || askedFor(e)) continue;
+    isCounted.add(e.id);
+    for (const [end, side] of [
+      ["src", "out"],
+      ["dst", "in"],
+    ] as const) {
+      const totals = counted.get(e[end]) ?? { out: 0, in: 0 };
+      totals[side]++;
+      counted.set(e[end], totals);
+    }
+  }
+
   const nodes: Node[] = [];
-  const boxes = new Map<string, Placed>();
   for (const box of view.boxes) {
-    const p = placed.boxes.get(box.id);
-    if (!p) continue;
-    const at = opts.overrides[box.id] ?? p;
-    boxes.set(box.id, { ...p, x: at.x, y: at.y });
+    const at = boxes.get(box.id);
+    if (!at) continue;
     nodes.push({
       id: box.id,
       type: "box",
       position: { x: at.x, y: at.y },
-      width: p.width,
-      height: p.height,
+      width: at.width,
+      height: at.height,
       data: {
         box,
         selected: box.id === opts.selectedId,
         competing: opts.competing,
         away: spotlight && !joined.has(box.id),
+        counted: counted.get(box.id),
       },
     });
   }
 
-  const bounds = placed.boundary;
   if (bounds) {
     nodes.push({
       id: view.focus.id,
@@ -127,17 +193,21 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
     });
   }
 
-  const routed = routeEdges(view, boxes, bounds);
   const edges: Edge[] = [];
   for (const e of view.edges) {
     const route = routed.get(e.id);
-    if (!route) continue;
+    if (!route || isCounted.has(e.id)) continue;
     const style = EDGE_STYLE[e.kind];
     const color = opts.competing ? (STATE_COLOR[e.state] ?? style.stroke) : style.stroke;
     const removed = opts.competing && e.state === "removed";
     const chosen = e.id === opts.selectedEdge;
-    const lit = chosen || (opts.selectedId !== null && (e.src === opts.selectedId || e.dst === opts.selectedId));
+    const lit = chosen || askedFor(e);
     const fade = lit ? 1 : spotlight ? FADED : removed ? 0.55 : 1;
+    // An arrow drawn because it was asked for goes beneath the boxes, not round the outside.
+    const revealed = goesRound(e);
+    const from = route.points[0];
+    const to = route.points[route.points.length - 1];
+    const back = route.targetHandle === "in-r";
     edges.push({
       id: e.id,
       type: "map",
@@ -145,7 +215,9 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
       target: e.dst,
       sourceHandle: e.src === view.focus.id ? "out" : undefined,
       targetHandle: route.targetHandle,
-      data: { points: route.points, label: route.label, lit, spotlight },
+      data: revealed
+        ? { points: [from, to], curve: curvePath(from, to, back), label: curveMid(from, to, back), lit, spotlight, revealed: true }
+        : { points: route.points, curve: roundedPath(route.points), label: route.label, lit, spotlight },
       label: edgeLabel(e),
       style: {
         stroke: color,
@@ -172,7 +244,11 @@ export function toFlow(view: View, placed: Layout, opts: FlowOptions): { nodes: 
   };
   for (const p of boxes.values()) cover(p.x, p.y, p.width, p.height);
   if (bounds) cover(bounds.x, bounds.y, bounds.width, bounds.height);
-  for (const route of routed.values()) for (const p of route.points) cover(p.x, p.y);
+  // An arrow asked for lies beneath the boxes, and must not move the picture by appearing.
+  for (const e of edges) {
+    if ((e.data as { revealed?: boolean } | undefined)?.revealed) continue;
+    for (const p of (e.data as { points: { x: number; y: number }[] }).points) cover(p.x, p.y);
+  }
   const extent = Number.isFinite(x1) ? { x: x1, y: y1, width: x2 - x1, height: y2 - y1 } : null;
-  return { nodes, edges, extent };
+  return { nodes, edges, extent, long: isCounted.size };
 }

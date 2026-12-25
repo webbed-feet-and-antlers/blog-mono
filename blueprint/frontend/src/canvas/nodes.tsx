@@ -1,10 +1,11 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
 import { fileAttrs, fileSubtitle, symbolAttrs, symbolSubtitle } from "../model/code.ts";
+import type { Counted } from "../model/flow.ts";
 import { plural } from "../model/format.ts";
 import { serviceLine, type ViewBox } from "../model/view.ts";
 
-export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean; away: boolean }, "box">;
+export type BoxFlowNode = Node<{ box: ViewBox; selected: boolean; competing: boolean; away: boolean; counted?: Counted }, "box">;
 export type BoundaryFlowNode = Node<{ title: string }, "boundary">;
 
 function subtitle(box: ViewBox): string {
@@ -56,6 +57,16 @@ export function BoxNode({ data }: NodeProps<BoxFlowNode>) {
         )}
       </div>
       {sub && <div className="box-sub">{sub}</div>}
+      {data.counted && data.counted.out > 0 && (
+        <span className="box-count box-count-out" title={`${data.counted.out} more ${data.counted.out === 1 ? "arrow leaves" : "arrows leave"} this box; hover or pick the box to draw ${data.counted.out === 1 ? "it" : "them"}`}>
+          → {data.counted.out}
+        </span>
+      )}
+      {data.counted && data.counted.in > 0 && (
+        <span className="box-count box-count-in" title={`${data.counted.in} more ${data.counted.in === 1 ? "arrow enters" : "arrows enter"} this box; hover or pick the box to draw ${data.counted.in === 1 ? "it" : "them"}`}>
+          ← {data.counted.in}
+        </span>
+      )}
       {box.changes && (
         <div className="box-changes">
           <span className="delta delta-added">+{box.changes.added}</span>

@@ -5,7 +5,7 @@ import { MapCanvas } from "./canvas/MapCanvas.tsx";
 import { TopBar, type BaseChoice } from "./components/TopBar.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { ComparePanel, CoveragePanel } from "./components/Panels.tsx";
-import type { Position } from "./model/flow.ts";
+import { detourCount, type Position } from "./model/flow.ts";
 import { codeView, opensTo } from "./model/code.ts";
 import { layout } from "./model/layout.ts";
 import type { Diff, Snapshot, SnapshotSummary } from "./model/types.ts";
@@ -44,6 +44,9 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>("closed");
   // Services are folded into one box per view until the reader asks otherwise.
   const [foldOn, setFoldOn] = useState(true);
+  // Main lines: an arrow that goes round the outside is counted on its boxes until a box is hovered or picked.
+  const [mainLinesOn, setMainLinesOn] = useState(true);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -87,6 +90,7 @@ export default function App() {
         setFocusId(loaded.root);
         setSelectedId(null);
         setSelectedEdge(null);
+        setHoveredId(null);
         setOverrides({});
         setPanel("closed");
       })
@@ -177,6 +181,8 @@ export default function App() {
   const edge = view?.edges.find((e) => e.id === selectedEdge) ?? null;
   // Whether there is anything to fold comes from the unfolded view.
   const foldable = useMemo(() => (fullView ? foldServices(fullView) !== fullView : false), [fullView]);
+  // How many arrows of this view go round the outside: the ones main lines counts.
+  const long = useMemo(() => (view && placed ? detourCount(view, placed) : 0), [view, placed]);
 
   // Opening a level, or clicking the empty canvas, closes the panel: the map
   // has the window again. Picking a box or an arrow opens it on that.
@@ -184,6 +190,7 @@ export default function App() {
     setFocusId(id);
     setSelectedId(null);
     setSelectedEdge(null);
+    setHoveredId(null);
     setPanel("closed");
   }, []);
   const select = useCallback((id: string | null) => {
@@ -230,15 +237,19 @@ export default function App() {
   const move = useCallback((id: string, position: Position) => {
     setOverrides((previous) => ({ ...previous, [id]: position }));
   }, []);
+  const toggleArrows = useCallback(() => setMainLinesOn((on) => !on), []);
 
-  // The line above the map says how to go deeper from where it is.
+  // The line above the map says how to go deeper from where it is, and where the rest of the arrows are.
   const levelHint =
     view?.code === "symbols"
       ? "Arrows follow calls written as a plain name or self.x(); calls through a variable are not shown yet"
       : view?.code === "files"
         ? "Double-click a file to see its functions"
         : "Double-click a box with › to open it";
-  const hint = view?.code && comparing ? `${levelHint} · comparing does not reach this level yet` : levelHint;
+  const notes = [levelHint];
+  if (view?.code && comparing) notes.push("comparing does not reach this level yet");
+  if (mainLinesOn && long > 0) notes.push("arrows that go round the outside are counted on the boxes (→ 9 · ← 21); hover a box to draw them");
+  const hint = notes.join(" · ");
 
   return (
     <div className="app">
@@ -301,6 +312,10 @@ export default function App() {
                 selectedEdge={selectedEdge}
                 overrides={overrides}
                 fold={{ available: foldable, on: foldOn, onToggle: toggleFold }}
+                mainLines={mainLinesOn}
+                arrows={{ available: long > 0, on: mainLinesOn, onToggle: toggleArrows }}
+                hoveredId={hoveredId}
+                onHover={setHoveredId}
                 onSelect={select}
                 onSelectEdge={selectEdge}
                 onDrill={drill}

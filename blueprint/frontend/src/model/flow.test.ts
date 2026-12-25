@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Edge, Node, Snapshot } from "./types.ts";
-import { FADED, labelShown, toFlow } from "./flow.ts";
+import { FADED, detourCount, labelShown, toFlow } from "./flow.ts";
 import { layout } from "./layout.ts";
 import { FOLD_ID, buildView, foldServices } from "./view.ts";
 
@@ -25,7 +25,7 @@ const snapshot: Snapshot = {
   ],
   coverage: { code_files: 0, tests: 0, assigned: 0, unparsed: [], units: {} }, unassigned: {}, gaps: [],
 };
-const opts = { selectedId: null, selectedEdge: null, competing: false, overrides: {} };
+const opts = { selectedId: null, selectedEdge: null, competing: false, overrides: {}, mainLines: false, hoveredId: null };
 
 test("every edge ends on a node that is on screen, the boundary included", () => {
   const view = buildView(snapshot, "ctr-api");
@@ -246,6 +246,23 @@ test("arrows that cross one gap at the same heights each take their own line, al
   for (const e of edges) assert.equal(labelOf(e).x, pointsOf(e)[1].x);
 });
 
+test("the repository view draws every arrow: the overview is meant to be whole", () => {
+  // A system between the others and the externals makes their arrows skip a column.
+  const between: Snapshot = {
+    ...snapshot,
+    nodes: [...snapshot.nodes, node("sys-tool", "system", "repo", "Tool")],
+    edges: [...snapshot.edges, edge("sys-api", "sys-tool", "code")],
+  };
+  const root = buildView(between, "repo");
+  const placed = layout(root);
+  const all = toFlow(root, placed, opts);
+  assert.ok(all.edges.some((e) => !nextDoor(root, placed, e)), "some arrows go round the outside");
+  const { edges, long } = toFlow(root, placed, main);
+  assert.deepEqual(edges.map((e) => e.id).sort(), all.edges.map((e) => e.id).sort());
+  assert.equal(long, 0);
+  assert.equal(detourCount(root, placed), 0, "so the legend offers no switch there");
+});
+
 type FlowEdge = ReturnType<typeof toFlow>["edges"][number];
 type FlowNode = ReturnType<typeof toFlow>["nodes"][number];
 const opacityOf = (e: FlowEdge | undefined) => e?.style?.opacity;
@@ -296,3 +313,133 @@ test("a label is drawn only when it would be legible, or when its arrow is in fo
   assert.equal(labelShown(0.95, false, true), false, "while something is selected, the rest go with their arrows");
   assert.equal(labelShown(0.95, true, true), true);
 });
+
+// Main lines: only the arrows that step from one column to the next are drawn.
+// The rest are counted on their boxes until a box is hovered or picked.
+const main = { ...opts, mainLines: true };
+type Data = { points: Pt[]; curve?: string; revealed?: boolean; lit: boolean };
+const dataOf = (e: FlowEdge | undefined) => e?.data as Data | undefined;
+const countedOf = (nodes: FlowNode[], id: string) =>
+  (nodes.find((n) => n.id === id)?.data as { counted?: { out: number; in: number } } | undefined)?.counted;
+const countedTotal = (nodes: FlowNode[]) => nodes.reduce((n, node) => n + (countedOf(nodes, node.id)?.out ?? 0), 0);
+const wideView = () => {
+  const view = buildView(wide, "ctr-api");
+  return { view, placed: layout(view) };
+};
+
+/** Whether an arrow steps from one column to the next, read off the layout rather than the router. The boundary is its last column. */
+function nextDoor(view: ReturnType<typeof buildView>, placed: ReturnType<typeof layout>, e: { source: string; target: string }): boolean {
+  const lastOwn = Math.max(...view.boxes.filter((b) => b.role === "own").map((b) => placed.boxes.get(b.id)?.column ?? -1));
+  const column = (id: string) => placed.boxes.get(id)?.column ?? (id === view.focus.id ? lastOwn : undefined);
+  const from = column(e.source);
+  const to = column(e.target);
+  return from !== undefined && to !== undefined && to - from === 1;
+}
+const arrowsOf = (edges: FlowEdge[], id: string) => edges.filter((e) => e.source === id || e.target === id).map((e) => e.id).sort();
+/** The arrows main lines counts: every one that does not step to the next column, except the focus's own. */
+const goesRound = (view: ReturnType<typeof buildView>, placed: ReturnType<typeof layout>, e: { source: string; target: string }): boolean =>
+  !nextDoor(view, placed, e) && e.source !== view.focus.id && e.target !== view.focus.id;
+
+test("with main lines on, only the arrows that step to the next column, or are the focus's own, are drawn", () => {
+  const { view, placed } = wideView();
+  const all = toFlow(view, placed, opts);
+  const { edges, long } = toFlow(view, placed, main);
+  assert.ok(long > 0, "the fixture has arrows that go round the outside");
+  assert.deepEqual(edges.map((e) => e.id).sort(), all.edges.filter((e) => !goesRound(view, placed, e)).map((e) => e.id).sort());
+  assert.equal(long, all.edges.length - edges.length, "the rest are the counted ones");
+});
+
+test("a box counts the arrows it sends and receives that are not drawn", () => {
+  const { view, placed } = wideView();
+  const all = toFlow(view, placed, opts);
+  const { nodes } = toFlow(view, placed, main);
+  const expected = new Map<string, { out: number; in: number }>();
+  for (const e of all.edges) {
+    if (!goesRound(view, placed, e)) continue;
+    const sent = expected.get(e.source) ?? { out: 0, in: 0 };
+    sent.out++;
+    expected.set(e.source, sent);
+    const received = expected.get(e.target) ?? { out: 0, in: 0 };
+    received.in++;
+    expected.set(e.target, received);
+  }
+  assert.ok(expected.size > 0);
+  for (const [id, counts] of expected) assert.deepEqual(countedOf(nodes, id), counts, id);
+  for (const n of nodes) if (!expected.has(n.id)) assert.equal(countedOf(nodes, n.id), undefined, `${n.id} has every arrow drawn`);
+});
+
+test("hovering a box draws the arrows counted on it, as curves beneath the boxes", () => {
+  const { view, placed } = wideView();
+  const all = toFlow(view, placed, opts).edges;
+  const { edges } = toFlow(view, placed, { ...main, hoveredId: "cmp-a" });
+  const counted = all.filter((e) => goesRound(view, placed, e));
+  const its = counted.filter((e) => e.source === "cmp-a" || e.target === "cmp-a");
+  assert.ok(its.length > 0, "a has arrows that were counted");
+  for (const e of its) {
+    const drawn = edges.find((x) => x.id === e.id);
+    assert.ok(drawn, `${e.id} is drawn now`);
+    assert.equal(dataOf(drawn)?.revealed, true);
+    assert.match(dataOf(drawn)?.curve ?? "", /^M -?[\d.]+ -?[\d.]+ C /, "a curve, not a detour");
+    assert.equal(dataOf(drawn)?.lit, true);
+  }
+  const elsewhere = counted.find((e) => e.source !== "cmp-a" && e.target !== "cmp-a");
+  assert.ok(elsewhere, "another box has a counted arrow too");
+  assert.equal(edges.find((x) => x.id === elsewhere.id), undefined, "and it stays counted");
+  assert.equal(dataOf(edges.find((x) => x.id === "cmp-a|cmp-b|code"))?.lit, true, "the box's short arrow is in focus as well");
+});
+
+test("while a box is hovered, the arrows drawn for it are no longer counted on any box", () => {
+  const { view, placed } = wideView();
+  const before = toFlow(view, placed, main);
+  const during = toFlow(view, placed, { ...main, hoveredId: "cmp-a" });
+  assert.ok(countedTotal(during.nodes) < countedTotal(before.nodes));
+  assert.equal(countedTotal(during.nodes), during.long);
+});
+
+test("a picked box keeps every arrow of its own drawn, and the spotlight holds", () => {
+  const { view, placed } = wideView();
+  const all = toFlow(view, placed, opts).edges;
+  const { edges } = toFlow(view, placed, { ...main, selectedId: "cmp-a" });
+  assert.deepEqual(arrowsOf(edges, "cmp-a"), arrowsOf(all, "cmp-a"));
+  for (const id of arrowsOf(edges, "cmp-a")) {
+    const e = edges.find((x) => x.id === id)!;
+    if (goesRound(view, placed, e)) assert.equal(dataOf(e)?.revealed, true, `${id} is drawn as a curve`);
+  }
+  const other = edges.find((e) => e.source !== "cmp-a" && e.target !== "cmp-a");
+  assert.equal(other?.style?.opacity, FADED, "an arrow of another box steps back, as when every arrow is drawn");
+});
+
+test("while comparing, a counted arrow that carries a change is drawn on its route", () => {
+  const changed = "e-cmp-a-ext-0-external";
+  const view = buildView(wide, "ctr-api", { nodes: {}, edges: { [changed]: { id: changed, state: "added" } } } as never, null);
+  const placed = layout(view);
+  const { edges } = toFlow(view, placed, { ...main, competing: true });
+  const drawn = edges.find((x) => x.id === "cmp-a|ext-0|external");
+  assert.ok(drawn, "the added arrow is drawn");
+  assert.equal(dataOf(drawn)?.revealed, undefined, "on its lane, as when every arrow is drawn");
+  assert.ok((dataOf(drawn)?.points.length ?? 0) > 4);
+  const quiet = wideView();
+  const unchanged = toFlow(quiet.view, quiet.placed, opts).edges.find((e) => goesRound(quiet.view, quiet.placed, e) && e.id !== "cmp-a|ext-0|external");
+  assert.ok(unchanged);
+  assert.equal(edges.find((x) => x.id === unchanged.id), undefined, "an unchanged one is still only counted");
+});
+
+test("with main lines on, no room is set aside for the lanes of counted arrows, and hovering does not move the picture", () => {
+  const { view, placed } = wideView();
+  const all = toFlow(view, placed, opts);
+  const { nodes, extent } = toFlow(view, placed, main);
+  assert.ok(extent && all.extent);
+  const height = (n: FlowNode) => (n.style?.height as number | undefined) ?? n.height ?? 0;
+  // Every box still fits, and the picture is smaller than the one with every lane.
+  for (const n of nodes) {
+    assert.ok(n.position.x >= extent.x && n.position.y >= extent.y, `${n.id} starts inside`);
+    assert.ok(n.position.x + (n.width ?? 0) <= extent.x + extent.width && n.position.y + height(n) <= extent.y + extent.height, `${n.id} ends inside`);
+  }
+  assert.ok(extent.height < all.extent.height);
+  // What is set aside is the focus's own arrows, which are always drawn: nothing else reaches higher or lower.
+  const own = all.edges.filter((e) => e.source === view.focus.id || e.target === view.focus.id).flatMap((e) => pointsOf(e).map((p) => p.y));
+  assert.equal(extent.y, Math.min(...nodes.map((n) => n.position.y), ...own));
+  assert.equal(extent.y + extent.height, Math.max(...nodes.map((n) => n.position.y + height(n)), ...own));
+  assert.deepEqual(toFlow(view, placed, { ...main, hoveredId: "cmp-a" }).extent, extent);
+});
+
