@@ -238,10 +238,19 @@ export function curvePath(from: Pt, to: Pt, back: boolean): string {
   return `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`;
 }
 
-/** The middle of that curve, where its label goes. */
-export function curveMid(from: Pt, to: Pt, back: boolean): Pt {
+/** A point along that curve: 0 where it leaves its box, 1 where it arrives. */
+export function curveAt(from: Pt, to: Pt, back: boolean, t: number): Pt {
   const { c1, c2 } = bow(from, to, back);
-  return { x: (from.x + 3 * c1.x + 3 * c2.x + to.x) / 8, y: (from.y + to.y) / 2 };
+  const u = 1 - t;
+  const a = 3 * u * u * t;
+  const b = 3 * u * t * t;
+  const c = t * t * t;
+  return { x: u * u * u * from.x + a * c1.x + b * c2.x + c * to.x, y: u * u * u * from.y + a * c1.y + b * c2.y + c * to.y };
+}
+
+/** The middle of that curve, where its label goes first. */
+export function curveMid(from: Pt, to: Pt, back: boolean): Pt {
+  return curveAt(from, to, back, 0.5);
 }
 
 /** The polyline as an SVG path with soft corners. */

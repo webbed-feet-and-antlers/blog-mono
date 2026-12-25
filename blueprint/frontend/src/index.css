@@ -547,6 +547,12 @@ select {
   pointer-events: none;
 }
 
+/* The label of an arrow drawn beneath the boxes, when no point of its curve was
+   clear of them: above the boxes, where it can at least be read. */
+.edge-label-over {
+  z-index: 1002;
+}
+
 .react-flow__edge.selecting:hover .react-flow__edge-path,
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--ink) !important;

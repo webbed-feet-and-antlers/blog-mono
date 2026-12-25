@@ -4,7 +4,7 @@ import type { Pt } from "../model/route.ts";
 import { labelShown } from "../model/flow.ts";
 
 export type MapFlowEdge = Edge<
-  { points: Pt[]; curve: string; label: Pt; lit: boolean; spotlight: boolean; revealed?: boolean },
+  { points: Pt[]; curve: string; label: Pt; lit: boolean; spotlight: boolean; revealed?: boolean; over?: boolean },
   "map"
 >;
 
@@ -25,7 +25,7 @@ export function MapEdge({ id, data, style, markerEnd, label }: EdgeProps<MapFlow
       {showLabel ? (
         <EdgeLabelRenderer>
           <div
-            className="edge-label"
+            className={`edge-label${data.over ? " edge-label-over" : ""}`}
             style={{ transform: `translate(-50%, -50%) translate(${data.label.x}px, ${data.label.y}px)` }}
           >
             {label}

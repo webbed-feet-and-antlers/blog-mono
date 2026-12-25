@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Edge, Node, Snapshot } from "./types.ts";
-import { FADED, detourCount, labelShown, toFlow } from "./flow.ts";
-import { layout } from "./layout.ts";
+import { FADED, detourCount, labelRect, labelShown, toFlow } from "./flow.ts";
+import { layout, type Rect } from "./layout.ts";
+import { curveMid } from "./route.ts";
 import { FOLD_ID, buildView, foldServices } from "./view.ts";
 
 function node(id: string, kind: Node["kind"], parent: string | null, name = id): Node {
@@ -317,7 +318,7 @@ test("a label is drawn only when it would be legible, or when its arrow is in fo
 // Main lines: only the arrows that step from one column to the next are drawn.
 // The rest are counted on their boxes until a box is hovered or picked.
 const main = { ...opts, mainLines: true };
-type Data = { points: Pt[]; curve?: string; revealed?: boolean; lit: boolean };
+type Data = { points: Pt[]; label: Pt; curve?: string; revealed?: boolean; over?: boolean; lit: boolean };
 const dataOf = (e: FlowEdge | undefined) => e?.data as Data | undefined;
 const countedOf = (nodes: FlowNode[], id: string) =>
   (nodes.find((n) => n.id === id)?.data as { counted?: { out: number; in: number } } | undefined)?.counted;
@@ -443,3 +444,87 @@ test("with main lines on, no room is set aside for the lanes of counted arrows, 
   assert.deepEqual(toFlow(view, placed, { ...main, hoveredId: "cmp-a" }).extent, extent);
 });
 
+// The label of an arrow drawn beneath the boxes reads only where nothing lies over it.
+// a, b and c in a row: a → c is the curve, and it runs straight through b.
+const row: Snapshot = {
+  ...snapshot,
+  nodes: [
+    node("repo", "repo", null), node("sys-api", "system", "repo", "API"), node("ctr-api", "container", "sys-api", "api"),
+    node("cmp-a", "component", "ctr-api", "a"), node("cmp-b", "component", "ctr-api", "b"), node("cmp-c", "component", "ctr-api", "c"),
+  ],
+  edges: [edge("cmp-a", "cmp-b", "code", ["GET /a"]), edge("cmp-b", "cmp-c", "code", ["GET /b"]), edge("cmp-a", "cmp-c", "code", ["GET /c"])],
+};
+const rectOf = (nodes: FlowNode[], id: string): Rect => {
+  const n = nodes.find((x) => x.id === id)!;
+  return { x: n.position.x, y: n.position.y, width: n.width ?? 0, height: n.height ?? 0 };
+};
+/** How much of one rectangle lies over another. */
+const overlap = (p: Rect, q: Rect): number => {
+  const w = Math.min(p.x + p.width, q.x + q.width) - Math.max(p.x, q.x);
+  const h = Math.min(p.y + p.height, q.y + q.height) - Math.max(p.y, q.y);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+const curveFromA = (edges: FlowEdge[]) => edges.find((e) => e.source === "cmp-a" && e.target === "cmp-c")!;
+
+test("the label of an arrow drawn beneath the boxes moves to where no box and no other label is under it", () => {
+  const view = buildView(row, "ctr-api");
+  const placed = layout(view);
+  const { edges, nodes } = toFlow(view, placed, { ...main, hoveredId: "cmp-a" });
+  const drawn = curveFromA(edges);
+  assert.equal(dataOf(drawn)?.revealed, true, "a → c skips a column: it is the one drawn for a");
+  const [from, to] = dataOf(drawn)!.points;
+  const under = [
+    rectOf(nodes, "cmp-a"),
+    rectOf(nodes, "cmp-b"),
+    rectOf(nodes, "cmp-c"),
+    labelRect("GET /a", labelOf(edges.find((e) => e.target === "cmp-b")!)),
+    labelRect("GET /b", labelOf(edges.find((e) => e.source === "cmp-b")!)),
+  ];
+  const middle = curveMid(from, to, false);
+  assert.ok(under.some((r) => overlap(labelRect("GET /c", middle), r) > 0), "the middle of the curve is under something");
+  assert.notEqual(dataOf(drawn)?.over, true, "somewhere else is clear");
+  const label = labelRect("GET /c", dataOf(drawn)!.label);
+  for (const r of under) assert.equal(overlap(label, r), 0, "nothing is under the label");
+  assert.ok(Math.abs(dataOf(drawn)!.label.x - middle.x) < 200, "and it did not go far for it");
+});
+
+test("labels of two arrows drawn along one curve do not land on each other", () => {
+  const twice: Snapshot = { ...row, edges: [...row.edges, edge("cmp-a", "cmp-c", "http", ["GET /d"])] };
+  const view = buildView(twice, "ctr-api");
+  const placed = layout(view);
+  const { edges, nodes } = toFlow(view, placed, { ...main, hoveredId: "cmp-a" });
+  const curves = edges.filter((e) => dataOf(e)?.revealed);
+  assert.equal(curves.length, 2);
+  const [first, second] = curves;
+  assert.equal(overlap(labelRect(first.label as string, dataOf(first)!.label), labelRect(second.label as string, dataOf(second)!.label)), 0);
+  for (const e of curves) {
+    assert.notEqual(dataOf(e)?.over, true);
+    for (const id of ["cmp-a", "cmp-b", "cmp-c"]) assert.equal(overlap(labelRect(e.label as string, dataOf(e)!.label), rectOf(nodes, id)), 0, `${e.id} lies over ${id}`);
+  }
+});
+
+test("a label with nowhere clear sits where the least is under it, to be drawn above the boxes", () => {
+  // Longer than the gap between two columns, whichever way it goes.
+  const wordy: Snapshot = { ...row, edges: row.edges.map((e) => (e.src === "cmp-a" && e.dst === "cmp-c" ? { ...e, routes: ["POST /api/items/search"] } : e)) };
+  const view = buildView(wordy, "ctr-api");
+  const placed = layout(view);
+  const { edges } = toFlow(view, placed, { ...main, hoveredId: "cmp-a" });
+  const drawn = curveFromA(edges);
+  assert.equal(drawn.label, "POST …/items/search");
+  assert.equal(dataOf(drawn)?.over, true);
+  const [from, to] = dataOf(drawn)!.points;
+  const at = dataOf(drawn)!.label;
+  assert.ok(at.x > from.x && at.x < to.x && Math.abs(at.y - from.y) < 1, "still on its curve");
+  assert.notEqual(dataOf(edges.find((e) => e.target === "cmp-b"))?.over, true, "an arrow on its route is not over anything");
+});
+
+test("a label on an arrow's route that is wider than its gap is drawn above the boxes too", () => {
+  const wordy: Snapshot = { ...row, edges: row.edges.map((e) => (e.src === "cmp-a" && e.dst === "cmp-b" ? { ...e, routes: ["POST /api/items/search"] } : e)) };
+  const view = buildView(wordy, "ctr-api");
+  const { edges } = toFlow(view, layout(view), opts);
+  const wide = edges.find((e) => e.target === "cmp-b")!;
+  assert.equal(wide.label, "POST …/items/search");
+  assert.equal(dataOf(wide)?.revealed, undefined, "an arrow on its route, with nothing asked for");
+  assert.equal(dataOf(wide)?.over, true);
+  assert.notEqual(dataOf(edges.find((e) => e.source === "cmp-b"))?.over, true, "a short one is left where it is");
+});
