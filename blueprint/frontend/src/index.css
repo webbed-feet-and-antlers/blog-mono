@@ -406,6 +406,34 @@ select {
   text-overflow: ellipsis;
 }
 
+/* Arrows counted on a box instead of drawn: one count outside each edge they
+   leave by or enter by, at the top so it covers no arrow head. */
+.box-count {
+  position: absolute;
+  top: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.box-count-out {
+  right: 0;
+  transform: translateX(100%);
+}
+
+.box-count-in {
+  left: 0;
+  transform: translateX(-100%);
+}
+
 /* A file, a function or a class is a name out of the code: it is set like code. */
 .box[data-kind="file"] .box-name,
 .box[data-kind="symbol"] .box-name {
@@ -517,6 +545,12 @@ select {
   font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
   pointer-events: none;
+}
+
+/* The label of an arrow drawn beneath the boxes, when no point of its curve was
+   clear of them: above the boxes, where it can at least be read. */
+.edge-label-over {
+  z-index: 1002;
 }
 
 .react-flow__edge.selecting:hover .react-flow__edge-path,

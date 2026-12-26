@@ -17,6 +17,13 @@ export interface CanvasProps {
   overrides: Record<string, Position>;
   /** Whether the view's services can be folded, whether they are, and how to switch. */
   fold: { available: boolean; on: boolean; onToggle: () => void };
+  /** Main lines on: only the arrows between neighbouring columns are drawn; the rest are counted on their boxes. */
+  mainLines: boolean;
+  /** For the legend: whether the view has arrows that go round the outside, and how to draw them all. */
+  arrows: { available: boolean; on: boolean; onToggle: () => void };
+  /** The box under the pointer: the arrows counted on it are drawn while it is. */
+  hoveredId: string | null;
+  onHover: (id: string | null) => void;
   onSelect: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
   onDrill: (id: string) => void;
@@ -37,8 +44,19 @@ function Canvas(props: CanvasProps) {
         selectedEdge: props.selectedEdge,
         competing: props.competing,
         overrides: props.overrides,
+        mainLines: props.mainLines,
+        hoveredId: props.hoveredId,
       }),
-    [view, placed, props.selectedId, props.selectedEdge, props.competing, props.overrides],
+    [
+      view,
+      placed,
+      props.selectedId,
+      props.selectedEdge,
+      props.competing,
+      props.overrides,
+      props.mainLines,
+      props.hoveredId,
+    ],
   );
 
   // Frame what is drawn, lanes included: that is the extent. A map that would
@@ -115,6 +133,10 @@ function Canvas(props: CanvasProps) {
       nodesConnectable={false}
       deleteKeyCode={null}
       selectNodesOnDrag={false}
+      onNodeMouseEnter={(_, node) => {
+        if (node.type === "box") props.onHover((node as BoxFlowNode).data.box.id);
+      }}
+      onNodeMouseLeave={() => props.onHover(null)}
       onNodeClick={(_, node) => {
         if (node.type === "box") props.onSelect((node as BoxFlowNode).data.box.id);
       }}
@@ -174,10 +196,28 @@ function Canvas(props: CanvasProps) {
               title={props.fold.on ? "One box for every service this view uses" : "Each service in a box of its own"}
               onClick={props.fold.onToggle}
             >
-              Services: {props.fold.on ? "folded" : "one by one"}
-            </button>
-          </>
-        )}
+            Services: {props.fold.on ? "folded" : "one by one"}
+          </button>
+        </>
+      )}
+      {props.arrows.available && (
+        <>
+          <span className="legend-sep" />
+          <button
+            type="button"
+            className="legend-toggle"
+            aria-pressed={props.arrows.on}
+            title={
+              props.arrows.on
+                ? "Only the arrows between neighbouring columns; the rest are counted on the boxes until you hover"
+                : "Every arrow, each detour in a lane of its own"
+            }
+            onClick={props.arrows.onToggle}
+          >
+            Arrows: {props.arrows.on ? "main" : "all"}
+          </button>
+        </>
+      )}
         {props.competing && (
           <>
             <span className="legend-sep" />

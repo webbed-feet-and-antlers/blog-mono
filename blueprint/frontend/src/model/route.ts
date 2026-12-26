@@ -2,6 +2,9 @@
 // between them. When a column stands in the way, or the edge comes back, it
 // travels in a lane above or below the map and turns inside a column gap, so it
 // never passes behind a box and looks like it starts somewhere else.
+//
+// An arrow that main lines counts is not drawn at all until something asks for
+// it; then it takes a curve beneath the boxes instead of its lane (curvePath).
 
 import type { Placed, Rect } from "./layout.ts";
 import type { View } from "./view.ts";
@@ -17,6 +20,8 @@ export interface Routed {
   label: Pt;
   /** Which handle the edge enters the target by: the left one, or the right one when it comes back. */
   targetHandle: string;
+  /** The arrow goes round the outside: it skips a column, or comes back. */
+  detour: boolean;
 }
 
 interface End {
@@ -151,6 +156,7 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
         points,
         label: points.length === 2 ? middle(points[0], points[1]) : { x: run, y: (sy + ty) / 2 },
         targetHandle: "in",
+        detour: false,
       });
       continue;
     }
@@ -173,6 +179,7 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
         ]),
         label: { x: (ox + ix) / 2, y },
         targetHandle: "in",
+        detour: true,
       });
     } else {
       // Coming back, or staying in one column: enter the target from its right.
@@ -188,6 +195,7 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
         ]),
         label: { x: (ox + ix) / 2, y },
         targetHandle: "in-r",
+        detour: true,
       });
     }
   }
@@ -210,6 +218,39 @@ export function routeEdges(view: View, boxes: Map<string, Placed>, boundary: Rec
     }
   }
   return out;
+}
+
+/** How far a curve bows at least, so that even a short one is visibly a curve. */
+const BOW = 60;
+
+function bow(from: Pt, to: Pt, back: boolean): { c1: Pt; c2: Pt } {
+  const reach = Math.max(BOW, Math.abs(to.x - from.x) / 2);
+  return { c1: { x: from.x + reach, y: from.y }, c2: { x: back ? to.x + reach : to.x - reach, y: to.y } };
+}
+
+/**
+ * The curve an arrow takes when it is drawn beneath the boxes instead of round
+ * the outside. It leaves its box sideways and arrives sideways; one that comes
+ * back turns outside the two boxes.
+ */
+export function curvePath(from: Pt, to: Pt, back: boolean): string {
+  const { c1, c2 } = bow(from, to, back);
+  return `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`;
+}
+
+/** A point along that curve: 0 where it leaves its box, 1 where it arrives. */
+export function curveAt(from: Pt, to: Pt, back: boolean, t: number): Pt {
+  const { c1, c2 } = bow(from, to, back);
+  const u = 1 - t;
+  const a = 3 * u * u * t;
+  const b = 3 * u * t * t;
+  const c = t * t * t;
+  return { x: u * u * u * from.x + a * c1.x + b * c2.x + c * to.x, y: u * u * u * from.y + a * c1.y + b * c2.y + c * to.y };
+}
+
+/** The middle of that curve, where its label goes first. */
+export function curveMid(from: Pt, to: Pt, back: boolean): Pt {
+  return curveAt(from, to, back, 0.5);
 }
 
 /** The polyline as an SVG path with soft corners. */
